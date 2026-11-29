@@ -215,8 +215,10 @@ static void observeApplicationLifecycle(GodotModule *module) {
 									object:nil
 									 queue:nil
 								usingBlock:^(NSNotification *notification) {
-									// Finish engine cleanup before exit runs LibGodot's static destructors.
-									module->destroy_instance();
+									if ([NSProcessInfo processInfo].iOSAppOnMac) {
+										// Finish engine cleanup before exit runs LibGodot's static destructors.
+										module->destroy_instance();
+									}
 								}]
 			];
 			if ([UIApplication sharedApplication].applicationState == UIApplicationStateActive) {

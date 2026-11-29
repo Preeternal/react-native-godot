@@ -92,9 +92,9 @@ The preferred host survives Stop/Start; old resize and input work cannot take
 ownership from a new attachment. `onSurfaceReady` acknowledges host resize work,
 not completion of a visible GPU presentation.
 
-The iOS termination observer waits for Godot-thread cleanup before returning
-to UIKit. Keep this path synchronous and separate from resign-active handling,
-which only pauses the engine.
+The iOS termination observer only destroys the engine when `iOSAppOnMac` is
+true. It waits for Godot-thread cleanup before returning to UIKit.
+Resign-active handling only pauses the engine.
 
 The Worklets patch in `.yarn/patches` handles RTTI for the custom Godot queue
 across shared-library boundaries. Keep it in place when testing this workspace.
