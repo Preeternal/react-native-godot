@@ -210,6 +210,13 @@ static void observeApplicationLifecycle(GodotModule *module) {
 									 queue:[NSOperationQueue mainQueue]
 								usingBlock:^(NSNotification *notification) {
 									module->appResume();
+								}],
+				[center addObserverForName:UIApplicationWillTerminateNotification
+									object:nil
+									 queue:nil
+								usingBlock:^(NSNotification *notification) {
+									// Finish engine cleanup before exit runs LibGodot's static destructors.
+									module->destroy_instance();
 								}]
 			];
 			if ([UIApplication sharedApplication].applicationState == UIApplicationStateActive) {
