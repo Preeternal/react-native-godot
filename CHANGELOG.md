@@ -1,8 +1,12 @@
 # Releases
 
-## v0.2.1 - Mac shutdown cleanup (Unreleased)
+## v0.2.1 - Mac shutdown cleanup
+
+### Fixes
 
 - Clean up the Godot instance when quitting an iOS app on an Apple silicon Mac.
+
+---
 
 ## v0.2.0 — Godot 4.7, Metal & native lifecycle improvements
 

@@ -26,7 +26,7 @@ JavaScript. React Native handles the app UI; Godot renders inside a native view.
 | Library release                | Godot version | Source branch                                                                  |
 | ------------------------------ | ------------- | ------------------------------------------------------------------------------ |
 | `0.1.0` — previous release     | 4.5.1         | [`godot-4.5`](https://github.com/Preeternal/react-native-godot/tree/godot-4.5) |
-| `0.2.0` — this README          | 4.7.2         | [`godot-4.7`](https://github.com/Preeternal/react-native-godot/tree/godot-4.7) |
+| `0.2.1` — this README          | 4.7.2         | [`godot-4.7`](https://github.com/Preeternal/react-native-godot/tree/godot-4.7) |
 
 The 4.7 line is the current development focus. The `godot-4.5` branch is kept
 for possible fixes to the previous line; backports are considered as needed.
