@@ -1,5 +1,12 @@
 # Releases
 
+## v0.2.2 — Worklets 0.14 compatibility
+
+- Accept Worklets 0.13.x and 0.14.x as a peer dependency.
+- Use the unpatched Worklets 0.14.1 npm release for development and the example app.
+
+---
+
 ## v0.2.1 - Mac shutdown cleanup
 
 ### Fixes

@@ -1349,7 +1349,7 @@ PODS:
     - ReactCommon/turbomodule/core
     - ReactNativeDependencies
     - Yoga
-  - react-native-godot (0.1.0):
+  - react-native-godot (0.2.2):
     - hermes-engine
     - RCTRequired
     - RCTTypeSafety
@@ -1363,7 +1363,7 @@ PODS:
     - React-graphics
     - React-ImageManager
     - React-jsi
-    - react-native-godot/Cpp (= 0.1.0)
+    - react-native-godot/Cpp (= 0.2.2)
     - React-NativeModulesApple
     - React-RCTFabric
     - React-renderercss
@@ -1374,7 +1374,7 @@ PODS:
     - ReactNativeDependencies
     - RNWorklets
     - Yoga
-  - react-native-godot/Cpp (0.1.0):
+  - react-native-godot/Cpp (0.2.2):
     - hermes-engine
     - RCTRequired
     - RCTTypeSafety
@@ -1934,7 +1934,7 @@ PODS:
     - ReactCommon/turbomodule/core
     - ReactNativeDependencies
     - Yoga
-  - RNWorklets (0.13.1):
+  - RNWorklets (0.14.1):
     - hermes-engine
     - RCTRequired
     - RCTTypeSafety
@@ -1957,10 +1957,10 @@ PODS:
     - ReactCodegen
     - ReactCommon/turbomodule/core
     - ReactNativeDependencies
-    - RNWorklets/apple (= 0.13.1)
-    - RNWorklets/common (= 0.13.1)
+    - RNWorklets/apple (= 0.14.1)
+    - RNWorklets/common (= 0.14.1)
     - Yoga
-  - RNWorklets/apple (0.13.1):
+  - RNWorklets/apple (0.14.1):
     - hermes-engine
     - RCTRequired
     - RCTTypeSafety
@@ -1984,7 +1984,7 @@ PODS:
     - ReactCommon/turbomodule/core
     - ReactNativeDependencies
     - Yoga
-  - RNWorklets/common (0.13.1):
+  - RNWorklets/common (0.14.1):
     - hermes-engine
     - RCTRequired
     - RCTTypeSafety
@@ -2340,7 +2340,7 @@ SPEC CHECKSUMS:
   React-Mapbuffer: a2dae4f2cb335ebb97f2240494d0c2bab84cd339
   React-microtasksnativemodule: 8b3aaa5f3b907ecf071b105589868d9f027a448d
   React-mutationobservernativemodule: 11d77d3f7360578f07847843544ada23cc473049
-  react-native-godot: 5315c2bd7f62c8eb4faef10e2c87e4330f072c8e
+  react-native-godot: 086be027e99e5f1e725e07d2d89543ffda0df3a9
   react-native-safe-area-context: 56700b839169ce88ffcec68c40447916fe512462
   React-NativeModulesApple: 52f3def085f129de1307e3eb78e26729ff70f421
   React-networking: 1e6441349ac72bfd4f7a79c300c3dd76993a7058
@@ -2381,7 +2381,7 @@ SPEC CHECKSUMS:
   ReactNativeDependencies: d3b7423ba1e52525e42085c8470109abde583d2e
   ReactNativeFs: c0b2d8faaa402ae3224aa2c098aec9212fdc392e
   RNScreens: f15a5bda1ddeff8575b8ce41d83885b67129f84b
-  RNWorklets: c05b04d721cccc1d44182425cd09efeddb6b1bbe
+  RNWorklets: 663695ae0dae2677f11c213a80dc75c6e47d2f74
   SocketRocket: 37aec555668fb852ec12e3c0de59a86ca58f0871
   Yoga: d1c536142c5ff8ec8cd856ab2a7c227a1d875c8e
 

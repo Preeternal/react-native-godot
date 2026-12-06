@@ -3742,14 +3742,14 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@jridgewell/sourcemap-codec@npm:^1.6.0":
+"@jridgewell/sourcemap-codec@npm:^1.5.5, @jridgewell/sourcemap-codec@npm:^1.6.0":
   version: 1.6.0
   resolution: "@jridgewell/sourcemap-codec@npm:1.6.0"
   checksum: 10c0/b5be700e45a775f218589c3466c4ffea630582b4988657652da464e5ab8a7d18bf928ee4fd2363fb346ede4bea9c6ff0bae05a538358c4565ece6199531b5f72
   languageName: node
   linkType: hard
 
-"@jridgewell/trace-mapping@npm:^0.3.12, @jridgewell/trace-mapping@npm:^0.3.18, @jridgewell/trace-mapping@npm:^0.3.24, @jridgewell/trace-mapping@npm:^0.3.25, @jridgewell/trace-mapping@npm:^0.3.28":
+"@jridgewell/trace-mapping@npm:^0.3.12, @jridgewell/trace-mapping@npm:^0.3.18, @jridgewell/trace-mapping@npm:^0.3.24, @jridgewell/trace-mapping@npm:^0.3.25, @jridgewell/trace-mapping@npm:^0.3.28, @jridgewell/trace-mapping@npm:^0.3.31":
   version: 0.3.31
   resolution: "@jridgewell/trace-mapping@npm:0.3.31"
   dependencies:
@@ -4011,7 +4011,7 @@ __metadata:
     react-native-monorepo-config: "npm:^0.4.0"
     react-native-safe-area-context: "npm:^5.11.1"
     react-native-screens: "npm:^4.30.1"
-    react-native-worklets: "npm:^0.13.1"
+    react-native-worklets: "npm:0.14.1"
     typescript: "npm:^6.0.3"
   languageName: unknown
   linkType: soft
@@ -4042,14 +4042,14 @@ __metadata:
     react: "npm:19.3.0"
     react-native: "npm:0.88.0"
     react-native-builder-bob: "npm:^0.44.1"
-    react-native-worklets: "patch:react-native-worklets@npm%3A0.13.1#~/.yarn/patches/react-native-worklets-npm-0.13.1-3a63e554a7.patch"
+    react-native-worklets: "npm:0.14.1"
     release-it: "npm:^21.1.1"
     turbo: "npm:^2.11.10"
     typescript: "npm:^6.0.3"
   peerDependencies:
     react: "*"
     react-native: "*"
-    react-native-worklets: ">=0.13.0 <0.14.0"
+    react-native-worklets: ">=0.13.0 <0.15.0"
   dependenciesMeta:
     lefthook:
       built: true
@@ -11363,9 +11363,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"react-native-worklets@npm:0.13.1, react-native-worklets@npm:^0.13.1":
-  version: 0.13.1
-  resolution: "react-native-worklets@npm:0.13.1"
+"react-native-worklets@npm:0.14.1":
+  version: 0.14.1
+  resolution: "react-native-worklets@npm:0.14.1"
   dependencies:
     "@babel/generator": "npm:^7.27.1"
     "@babel/plugin-transform-arrow-functions": "npm:^7.27.1"
@@ -11380,6 +11380,8 @@ __metadata:
     "@babel/traverse": "npm:^7.27.1"
     "@babel/types": "npm:^7.27.1"
     "@jridgewell/remapping": "npm:^2.3.5"
+    "@jridgewell/sourcemap-codec": "npm:^1.5.5"
+    "@jridgewell/trace-mapping": "npm:^0.3.31"
     convert-source-map: "npm:^2.0.0"
     semver: "npm:^7.7.4"
     whatwg-fetch: "npm:^3.6.20"
@@ -11387,37 +11389,8 @@ __metadata:
     "@babel/core": "*"
     "@react-native/metro-config": "*"
     react: "*"
-    react-native: 0.86 - 0.88
-  checksum: 10c0/914888189aacba41035e9f5fb605cc02c91f17199eb1d83b3b0d5b94152f1d8a4e47fbdfe4c044c495b7e951a1b8c9262e660dd7c47bc0f021c539c5438d3c55
-  languageName: node
-  linkType: hard
-
-"react-native-worklets@patch:react-native-worklets@npm%3A0.13.1#~/.yarn/patches/react-native-worklets-npm-0.13.1-3a63e554a7.patch":
-  version: 0.13.1
-  resolution: "react-native-worklets@patch:react-native-worklets@npm%3A0.13.1#~/.yarn/patches/react-native-worklets-npm-0.13.1-3a63e554a7.patch::version=0.13.1&hash=076806"
-  dependencies:
-    "@babel/generator": "npm:^7.27.1"
-    "@babel/plugin-transform-arrow-functions": "npm:^7.27.1"
-    "@babel/plugin-transform-class-properties": "npm:^7.28.6"
-    "@babel/plugin-transform-classes": "npm:^7.28.6"
-    "@babel/plugin-transform-nullish-coalescing-operator": "npm:^7.28.6"
-    "@babel/plugin-transform-optional-chaining": "npm:^7.28.6"
-    "@babel/plugin-transform-shorthand-properties": "npm:^7.27.1"
-    "@babel/plugin-transform-template-literals": "npm:^7.27.1"
-    "@babel/plugin-transform-unicode-regex": "npm:^7.27.1"
-    "@babel/preset-typescript": "npm:^7.28.5"
-    "@babel/traverse": "npm:^7.27.1"
-    "@babel/types": "npm:^7.27.1"
-    "@jridgewell/remapping": "npm:^2.3.5"
-    convert-source-map: "npm:^2.0.0"
-    semver: "npm:^7.7.4"
-    whatwg-fetch: "npm:^3.6.20"
-  peerDependencies:
-    "@babel/core": "*"
-    "@react-native/metro-config": "*"
-    react: "*"
-    react-native: 0.86 - 0.88
-  checksum: 10c0/a28f63ad311d8614b652b85de9ca27fe47160aede93a3fb32c3e2f86c5b2e1b8fd8ae214c724b8cc4ea9e4a576ea27d80ca1efe03557829e2dfb992006a3f06b
+    react-native: 0.87 - 0.89
+  checksum: 10c0/0806202e746bfc4561df82b48242fcbc1f3bfafd93b2a2c482e90a44275a249a8d0eddad134574f0bb20c6157e6427734a2cfd099921f4e7cf3f926e0402d899
   languageName: node
   linkType: hard
 

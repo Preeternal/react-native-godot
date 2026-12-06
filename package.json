@@ -1,6 +1,6 @@
 {
   "name": "@preeternal/react-native-godot",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Embed Godot into React Native apps",
   "main": "./lib/module/index.js",
   "types": "./lib/typescript/src/index.d.ts",
@@ -102,7 +102,7 @@
     "react": "19.3.0",
     "react-native": "0.88.0",
     "react-native-builder-bob": "^0.44.1",
-    "react-native-worklets": "patch:react-native-worklets@npm%3A0.13.1#~/.yarn/patches/react-native-worklets-npm-0.13.1-3a63e554a7.patch",
+    "react-native-worklets": "0.14.1",
     "release-it": "^21.1.1",
     "turbo": "^2.11.10",
     "typescript": "^6.0.3"
@@ -110,7 +110,7 @@
   "peerDependencies": {
     "react": "*",
     "react-native": "*",
-    "react-native-worklets": ">=0.13.0 <0.14.0"
+    "react-native-worklets": ">=0.13.0 <0.15.0"
   },
   "codegenConfig": {
     "name": "RTNGodotSpec",
