@@ -1,5 +1,18 @@
 # Releases
 
+## v0.2.3 (Unreleased) — AGP 9 compatibility
+
+### Android / AGP
+
+- Removed the library's hard-coded AGP version so the consuming app supplies it.
+- Skip `kotlin-android` when AGP 9's built-in Kotlin is enabled globally or
+  already enabled for the library module. Keep the legacy fallback for AGP 8
+  and AGP 9 opt-outs.
+- Updated the example to AGP `9.2.1`, Gradle `9.4.1`, built-in Kotlin and the
+  modern Android DSL.
+
+---
+
 ## v0.2.2 — Worklets 0.14 compatibility
 
 - Accept Worklets 0.13.x and 0.14.x as a peer dependency.

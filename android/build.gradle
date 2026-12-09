@@ -89,6 +89,10 @@ def isNewArchitectureEnabled() {
     return project.hasProperty("newArchEnabled") && project.newArchEnabled == "true"
 }
 
+def safeExtGet = { prop, fallback ->
+  rootProject.ext.has(prop) ? rootProject.ext.get(prop) : fallback
+}
+
 def reactNativeRootDir = resolveReactNativeDirectory()
 
 def prefabHeadersDir = project.file("$buildDir/prefab-headers/rtngodot")
@@ -148,22 +152,26 @@ rootProject.allprojects { targetProject ->
   }
 }
 
-buildscript {
-  ext.safeExtGet = {prop, fallback ->
-    rootProject.ext.has(prop) ? rootProject.ext.get(prop) : fallback
+apply plugin: 'com.android.library'
+// AGP 9 compiles Kotlin itself by default. AGP 8 and consumers that explicitly
+// opt out still need the legacy Kotlin Gradle plugin.
+def shouldApplyKotlinPlugin() {
+  def agpMajorVersion = com.android.Version.ANDROID_GRADLE_PLUGIN_VERSION.tokenize('.')[0].toInteger()
+  if (agpMajorVersion <= 8) {
+    return true
   }
-  repositories {
-    google()
-    mavenCentral()
+
+  // AGP 9 can enable built-in Kotlin for this module after a global opt-out.
+  if (pluginManager.hasPlugin("com.android.built-in-kotlin")) {
+    return false
   }
-  dependencies {
-    classpath("com.android.tools.build:gradle:8.2.1")
-  }
+
+  def builtInKotlin = providers.gradleProperty("android.builtInKotlin").orNull
+  return builtInKotlin != null && !builtInKotlin.toBoolean()
 }
 
-apply plugin: 'com.android.library'
-if (project.extensions.findByName('kotlin') == null) {
-  apply plugin: 'kotlin-android'
+if (shouldApplyKotlinPlugin()) {
+  apply plugin: "kotlin-android"
 }
 apply from: "./fix-prefab.gradle"
 apply plugin: 'com.facebook.react'
