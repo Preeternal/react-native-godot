@@ -6,6 +6,8 @@ buildscript {
         compileSdkVersion = 37
         targetSdkVersion = 36
         ndkVersion = "27.1.12297006"
+        // Align react-native-fs's buildscript classpath with AGP's Kotlin version.
+        kotlinVersion = "2.2.10"
     }
     repositories {
         google()

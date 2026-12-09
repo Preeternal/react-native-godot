@@ -2969,16 +2969,16 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@dr.pogodin/react-native-fs@npm:2.40.0":
-  version: 2.40.0
-  resolution: "@dr.pogodin/react-native-fs@npm:2.40.0"
+"@dr.pogodin/react-native-fs@npm:^2.41.0":
+  version: 2.41.0
+  resolution: "@dr.pogodin/react-native-fs@npm:2.41.0"
   dependencies:
     buffer: "npm:^6.0.3"
     http-status-codes: "npm:^2.3.0"
   peerDependencies:
     react: "*"
     react-native: "*"
-  checksum: 10c0/f32f94cdeb22506c4cc1ee90e99d30977edea1f4ce3b34242609d2261db7c563d0bff5f0990aef34a4ccbc35d3668e96017e0845bfaf12b874331d5adf3ef906
+  checksum: 10c0/db46ae059024ed423c48f67f0b130b0f71fe4bb7ee943245953199abca31a2ffe5f60f500f5d45ea51ee2fc238f1381a1c4aae5db3ed6a19f969c423d1e3bd5e
   languageName: node
   linkType: hard
 
@@ -3993,7 +3993,7 @@ __metadata:
     "@babel/core": "npm:^7.25.2"
     "@babel/preset-env": "npm:^7.25.3"
     "@babel/runtime": "npm:^7.25.0"
-    "@dr.pogodin/react-native-fs": "npm:2.40.0"
+    "@dr.pogodin/react-native-fs": "npm:^2.41.0"
     "@preeternal/react-native-godot": "workspace:*"
     "@react-native-community/cli": "npm:20.2.0"
     "@react-native-community/cli-platform-android": "npm:20.2.0"
