@@ -321,11 +321,20 @@ jobs:
         run: bash scripts/check-16kb.sh
 
   build-ios:
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - xcode: '26'
+          - xcode: latest-stable
+
     runs-on: macos-latest
+    name: iOS checks (Xcode ${{ matrix.xcode }})
 
     env:
-      XCODE_VERSION: 26
-      TURBO_CACHE_DIR: .turbo/ios
+      XCODE_VERSION: ${{ matrix.xcode }}
+      TURBO_CACHE_DIR: .turbo/ios-${{ matrix.xcode }}
       RCT_USE_RN_DEP: 1
       RCT_USE_PREBUILT_RNCORE: 1
 
@@ -333,47 +342,43 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          clean: true
           lfs: true
 
       - name: Setup
         uses: ./.github/actions/setup
 
       - name: Verify ARM64 Simulator prebuilts
+        if: ${{ !cancelled() }}
         run: python3 scripts/ci/verify-ios-simulator.py --arch arm64
 
       - name: Cache turborepo for iOS
+        if: ${{ !cancelled() }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.TURBO_CACHE_DIR }}
-          key: ${{ runner.os }}-turborepo-ios-${{ hashFiles('yarn.lock') }}
+          key: ${{ runner.os }}-${{ matrix.xcode }}-turborepo-ios-${{ hashFiles('yarn.lock') }}
           restore-keys: |
-            ${{ runner.os }}-turborepo-ios-
-
-      - name: Check turborepo cache for iOS
-        run: |
-          TURBO_CACHE_STATUS=$(node -p "($(yarn turbo run build:ios --cache-dir="${{ env.TURBO_CACHE_DIR }}" --dry=json)).tasks.find(t => t.task === 'build:ios').cache.status")
-
-          if [[ $TURBO_CACHE_STATUS == "HIT" ]]; then
-            echo "turbo_cache_hit=1" >> $GITHUB_ENV
-          fi
+            ${{ runner.os }}-${{ matrix.xcode }}-turborepo-ios-
 
       - name: Use appropriate Xcode version
-        if: env.turbo_cache_hit != 1
+        if: ${{ !cancelled() }}
         uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         with:
           xcode-version: ${{ env.XCODE_VERSION }}
 
-      - name: Install cocoapods
-        if: env.turbo_cache_hit != 1
+      - name: Install CocoaPods
+        if: ${{ !cancelled() }}
         run: |
           cd example
           bundle install
           bundle exec pod install --project-directory=ios
 
       - name: Build example for iOS
+        if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
-          IOS_BUILD_LOG="$RUNNER_TEMP/ios-build.log"
+          IOS_BUILD_LOG="$RUNNER_TEMP/ios-build-${{ matrix.xcode }}.log"
           if ! yarn turbo run build:ios --cache-dir="${{ env.TURBO_CACHE_DIR }}" \
             2>&1 | tee "$IOS_BUILD_LOG"; then
             echo '::group::First iOS errors'
@@ -387,42 +392,21 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: ios-build-log
+          name: ios-build-log-${{ matrix.xcode }}
           if-no-files-found: warn
-          path: ${{ runner.temp }}/ios-build.log
-
-  build-ios-spm:
-    runs-on: macos-latest
-
-    env:
-      XCODE_VERSION: latest-stable
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          lfs: true
-
-      - name: Setup
-        uses: ./.github/actions/setup
-
-      - name: Verify ARM64 Simulator prebuilts
-        run: python3 scripts/ci/verify-ios-simulator.py --arch arm64
-
-      - name: Use appropriate Xcode version
-        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
-        with:
-          xcode-version: ${{ env.XCODE_VERSION }}
+          path: ${{ runner.temp }}/ios-build-${{ matrix.xcode }}.log
 
       - name: Cache React Native SwiftPM artifacts
+        if: ${{ !cancelled() }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/Library/Caches/ReactNative/spm-artifacts
-          key: ${{ runner.os }}-react-native-spm-${{ hashFiles('example/package.json', 'Package.swift', 'yarn.lock', '.yarn/patches/**') }}
+          key: ${{ runner.os }}-${{ matrix.xcode }}-react-native-spm-${{ hashFiles('example/package.json', 'Package.swift', 'yarn.lock', '.yarn/patches/**') }}
           restore-keys: |
-            ${{ runner.os }}-react-native-spm-
+            ${{ runner.os }}-${{ matrix.xcode }}-react-native-spm-
 
       - name: Prepare SPM-compatible example
+        if: ${{ !cancelled() }}
         working-directory: example
         run: |
           node <<'NODE'
@@ -439,18 +423,21 @@ jobs:
           NODE
 
       - name: Enable SwiftPM integration
+        if: ${{ !cancelled() }}
         working-directory: example
         run: |
           set -euo pipefail
-          bundle install
+          bundle exec pod deintegrate ios/RTNGodotViewExample.xcodeproj
+          rm -rf ios/Pods
           cd ios
           bundle exec npx react-native spm --deintegrate
           bundle exec npx react-native spm --yes
 
       - name: Build example for iOS with SwiftPM
+        if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
-          IOS_BUILD_LOG="$RUNNER_TEMP/ios-spm-build.log"
+          IOS_BUILD_LOG="$RUNNER_TEMP/ios-spm-build-${{ matrix.xcode }}.log"
           if ! xcodebuild \
             -project example/ios/RTNGodotViewExample.xcodeproj \
             -scheme RTNGodotViewExample \
@@ -472,6 +459,7 @@ jobs:
           fi
 
       - name: Verify podless SwiftPM integration
+        if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
           test ! -d example/ios/Pods
@@ -479,10 +467,10 @@ jobs:
           grep -q 'XCLocalSwiftPackageReference' \
             example/ios/RTNGodotViewExample.xcodeproj/project.pbxproj
 
-      - name: Upload SwiftPM build log
+      - name: Upload iOS SwiftPM build log
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: ios-spm-build-log
+          name: ios-spm-build-log-${{ matrix.xcode }}
           if-no-files-found: warn
-          path: ${{ runner.temp }}/ios-spm-build.log
+          path: ${{ runner.temp }}/ios-spm-build-${{ matrix.xcode }}.log
