@@ -31,7 +31,8 @@ def prebuilt_path(lib_name)
   end
   node = ENV.fetch("NODE_BINARY", "node")
   output, error, status = Open3.capture3(
-    node, File.join(__dir__, "scripts/prebuilt-config.js"), "--app-root", app_root
+    node, File.join(__dir__, "scripts/prebuilt-config.js"),
+    "--app-root", app_root, "--platform", "ios"
   )
   raise "[RTNGodot] Unable to select LibGodot: #{error}" unless status.success?
   selection = JSON.parse(output)

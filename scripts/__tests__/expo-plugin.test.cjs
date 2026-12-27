@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
 const vm = require('node:vm');
@@ -72,4 +73,37 @@ test('rejects an unsupported Gradle language', () => {
     () => config.gradle({ modResults: { language: 'unknown', contents: '' } }),
     /Unsupported app Gradle language/
   );
+});
+
+test('Expo replaces the Maven path when Android overrides change', (t) => {
+  const app = fs.mkdtempSync(path.join(os.tmpdir(), 'godot-expo-'));
+  t.after(() => fs.rmSync(app, { recursive: true, force: true }));
+  const config = loadPlugin()({});
+  const modResults = [];
+  const modRequest = { platformProjectRoot: path.join(app, 'android') };
+  for (const [android, version] of [
+    [true, '1'],
+    [false, '2'],
+    [undefined, '1'],
+  ]) {
+    const reactNativeGodot = {
+      microphone: true,
+      platforms: {
+        android: { microphone: android },
+        ios: { microphone: false },
+      },
+    };
+    fs.writeFileSync(
+      path.join(app, 'package.json'),
+      JSON.stringify({ reactNativeGodot })
+    );
+    config.properties({ modResults, modRequest });
+    const repos = JSON.parse(
+      modResults.find((p) => p.key === 'android.extraMavenRepos').value
+    );
+    assert.equal(repos.length, 1);
+    assert.ok(
+      repos[0].url.endsWith('/libgodot-android/4.7.2.preeternal.' + version)
+    );
+  }
 });

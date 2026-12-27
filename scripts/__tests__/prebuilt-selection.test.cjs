@@ -14,16 +14,18 @@ function fixture(t) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'godot-selection-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const app = path.join(directory, 'app');
+  fs.mkdirSync(path.join(app, 'android'), { recursive: true });
   fs.mkdirSync(path.join(app, 'ios'), { recursive: true });
   const manifestPath = path.join(app, 'package.json');
   fs.writeFileSync(manifestPath, JSON.stringify({ name: 'consumer' }));
   return { directory, app, manifestPath };
 }
 
-test('defaults to .2 and switches the complete artifact set to .1', (t) => {
+test('uses platform overrides and falls back to the global microphone flag', (t) => {
   const f = fixture(t);
   const standard = resolvePrebuiltConfig(f.app);
   assert.equal(standard.microphone, false);
+  assert.deepEqual(standard.microphones, { android: false, ios: false });
   assert.equal(standard.prebuiltFiles.length, 4);
   assert.ok(
     standard.prebuiltFiles.every(
@@ -36,7 +38,8 @@ test('defaults to .2 and switches the complete artifact set to .1', (t) => {
     '4.7.2.preeternal.2'
   );
   setMicrophone(f.app, true);
-  const recording = resolvePrebuiltConfig(path.join(f.app, 'ios'));
+  const recording = resolvePrebuiltConfig(f.app);
+  assert.deepEqual(recording.microphones, { android: true, ios: true });
   assert.ok(
     recording.prebuiltFiles.every(
       (entry) => entry.version === '4.7.2.preeternal.1'
@@ -52,6 +55,30 @@ test('defaults to .2 and switches the complete artifact set to .1', (t) => {
       (entry) => !entry.filename.includes('no-record')
     )
   );
+  setMicrophone(f.app, false, 'android');
+  const mixed = resolvePrebuiltConfig(f.app);
+  assert.equal(mixed.microphones.android, false);
+  assert.equal(mixed.microphones.ios, true);
+  assert.ok(
+    mixed.prebuiltFiles
+      .filter((entry) => entry.destination_base_dir.startsWith('android/'))
+      .every((entry) => entry.version === '4.7.2.preeternal.2')
+  );
+  assert.ok(
+    mixed.prebuiltFiles
+      .filter((entry) => entry.destination_base_dir.startsWith('ios/'))
+      .every((entry) => entry.version === '4.7.2.preeternal.1')
+  );
+  assert.equal(resolvePrebuiltConfig(f.app, 'android').prebuiltFiles.length, 2);
+  assert.equal(resolvePrebuiltConfig(f.app, 'ios').prebuiltFiles.length, 2);
+
+  const manifest = JSON.parse(fs.readFileSync(f.manifestPath, 'utf8'));
+  delete manifest.reactNativeGodot.platforms.android.microphone;
+  fs.writeFileSync(f.manifestPath, JSON.stringify(manifest));
+  assert.deepEqual(resolvePrebuiltConfig(f.app).microphones, {
+    android: true,
+    ios: true,
+  });
   setMicrophone(f.app, false);
   assert.deepEqual(
     resolvePrebuiltConfig(f.app).prebuiltFiles,
@@ -68,10 +95,55 @@ test('rejects a non-boolean microphone setting', (t) => {
   assert.throws(() => resolvePrebuiltConfig(f.app), /must be a boolean/);
 });
 
+test('rejects a non-boolean platform microphone setting', (t) => {
+  const f = fixture(t);
+  fs.writeFileSync(
+    f.manifestPath,
+    JSON.stringify({
+      reactNativeGodot: { platforms: { ios: { microphone: 1 } } },
+    })
+  );
+  assert.throws(
+    () => resolvePrebuiltConfig(f.app),
+    /reactNativeGodot\.platforms\.ios\.microphone must be a boolean/
+  );
+});
+
+test('platform resolver CLI emits only the requested platform', (t) => {
+  const f = fixture(t);
+  setMicrophone(f.app, true);
+  setMicrophone(f.app, false, 'android');
+  const output = execFileSync(
+    process.execPath,
+    [
+      path.join(root, 'scripts/prebuilt-config.js'),
+      '--app-root',
+      path.join(f.app, 'android'),
+      '--platform',
+      'android',
+    ],
+    { encoding: 'utf8' }
+  );
+  const selection = JSON.parse(output);
+  assert.deepEqual(selection.microphones, { android: false });
+  assert.equal(selection.prebuiltFiles.length, 2);
+  assert.ok(
+    selection.prebuiltFiles.every(
+      (entry) => entry.destination_base_dir === 'android/libs'
+    )
+  );
+  assert.ok(
+    selection.prebuiltFiles.every(
+      (entry) => entry.version === '4.7.2.preeternal.2'
+    )
+  );
+});
+
 for (const microphone of [false, true]) {
   test(`SPM selects only the ${microphone ? '.1 recording' : '.2 no-record'} binaries`, (t) => {
     const f = fixture(t);
-    setMicrophone(f.app, microphone);
+    setMicrophone(f.app, !microphone);
+    setMicrophone(f.app, microphone, 'ios');
     const outputDir = path.join(f.app, 'ios/build/generated/autolinking');
     const context = { appRoot: f.app, outputDir };
     const result = spmPlugin(context);
@@ -81,10 +153,8 @@ for (const microphone of [false, true]) {
       'utf8'
     );
     assert.ok(manifest.startsWith('// swift-tools-version: 6.0\n'));
-    const selection = resolvePrebuiltConfig(f.app);
-    for (const entry of selection.prebuiltFiles.filter(
-      (item) => item.destination_base_dir === 'ios/libs'
-    )) {
+    const selection = resolvePrebuiltConfig(f.app, 'ios');
+    for (const entry of selection.prebuiltFiles) {
       assert.ok(
         manifest.includes(`${entry.base_url}${entry.version}/${entry.filename}`)
       );
@@ -114,7 +184,8 @@ for (const microphone of [false, true]) {
 test('CocoaPods selects the same artifact paths as the downloader', (t) => {
   const f = fixture(t);
   for (const microphone of [false, true]) {
-    setMicrophone(f.app, microphone);
+    setMicrophone(f.app, !microphone);
+    setMicrophone(f.app, microphone, 'ios');
     const actual = execFileSync(
       'ruby',
       [
@@ -125,7 +196,7 @@ test('CocoaPods selects the same artifact paths as the downloader', (t) => {
       ],
       { cwd: f.app, encoding: 'utf8' }
     ).trim();
-    const entry = resolvePrebuiltConfig(f.app).prebuiltFiles.find(
+    const entry = resolvePrebuiltConfig(f.app, 'ios').prebuiltFiles.find(
       (item) => item.name === 'libgodot'
     );
     assert.equal(
@@ -202,11 +273,38 @@ test('downloader persists CLI selection, fetches one set, preserves cached versi
     );
   const success = (result) =>
     assert.equal(result.status, 0, result.stdout + result.stderr);
-  success(run(false));
+  archives.androidOnly = {
+    ...archives.false,
+    LIBGODOT_ANDROID_PATH: archives.true.LIBGODOT_ANDROID_PATH,
+    LIBGODOT_CPP_ANDROID_PATH: archives.true.LIBGODOT_CPP_ANDROID_PATH,
+  };
+  const androidOnly = run(
+    'androidOnly',
+    '--platform',
+    'android',
+    '--with-recording'
+  );
+  success(androidOnly);
+  assert.match(androidOnly.stdout, /android=enabled .*ios=excluded/);
+  assert.deepEqual(
+    JSON.parse(fs.readFileSync(f.manifestPath)).reactNativeGodot,
+    {
+      platforms: { android: { microphone: true } },
+    }
+  );
+  success(run(false, '--without-recording'));
+  assert.equal(resolvePrebuiltConfig(f.app, 'android').microphone, true);
+  success(run(false, '--platform', 'android', '--without-recording'));
+  assert.equal(resolvePrebuiltConfig(f.app, 'android').microphone, false);
   assert.ok(
     !fs.existsSync(path.join(installed, 'ios/libs/libgodot/4.7.2.preeternal.1'))
   );
-  success(run(true, '--with-recording'));
+  const iosOnly = run(true, '--with-recording');
+  success(iosOnly);
+  assert.match(iosOnly.stdout, /android=excluded .*ios=enabled/);
+  const app = JSON.parse(fs.readFileSync(f.manifestPath));
+  delete app.reactNativeGodot.platforms;
+  fs.writeFileSync(f.manifestPath, JSON.stringify(app));
   assert.equal(
     JSON.parse(fs.readFileSync(f.manifestPath)).reactNativeGodot.microphone,
     true
@@ -226,7 +324,10 @@ test('downloader persists CLI selection, fetches one set, preserves cached versi
     }
   );
   success(postinstall);
-  assert.match(postinstall.stdout, /microphone: enabled/);
+  assert.match(
+    postinstall.stdout,
+    /android=enabled \(\.1\), ios=enabled \(\.1\)/
+  );
   for (const entry of metadata.prebuiltFiles) {
     for (const microphone of [false, true]) {
       const version = microphone ? entry.with_recording.version : entry.version;

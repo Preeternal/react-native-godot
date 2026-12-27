@@ -125,14 +125,12 @@ failure must be resolved before attempting a native build.
 
 ### Microphone variants and app selection
 
-`scripts/prebuilt-config.js` reads `reactNativeGodot.microphone` from the
-consuming app's `package.json`. All native integration paths use this selector:
-the downloader, CocoaPods helper, Gradle, Expo repository setup and React Native
-SwiftPM autolinking plugin. Change the whole engine/bindings set together.
+`scripts/prebuilt-config.js` resolves the [app's microphone settings](README.md#select-microphone-capture-per-platform)
+for each platform. Keep the engine and bindings together within each platform.
 
-| App setting       | LibGodot release                            | Android Maven version         |
+| Effective value   | LibGodot release                            | Android Maven version         |
 | ----------------- | ------------------------------------------- | ----------------------------- |
-| Absent or `false` | `4.7.2.preeternal.2` — playback, no capture | `4.7.2.preeternal.2`          |
+| `false` (default) | `4.7.2.preeternal.2` — playback, no capture | `4.7.2.preeternal.2`          |
 | `true`            | `4.7.2.preeternal.1` — playback and capture | `4.7.2.preeternal.1-SNAPSHOT` |
 
 Both variants use Godot 4.7.2. This selects native binaries before building;
@@ -142,8 +140,8 @@ Keep playback support and the required audio framework links in that variant.
 
 For `postinstall`, app lookup starts at `INIT_CWD` (then the package manager's
 local prefix or working directory). When running the downloader outside the
-app, pass `--app-root /path/to/app`. These commands save the app setting and
-download only the selected set:
+app, pass `--app-root /path/to/app`. These commands save the global setting and
+download each platform’s selected variant.
 
 ```sh
 node scripts/download-prebuilt.js --app-root /path/to/app --with-recording

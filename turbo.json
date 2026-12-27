@@ -7,6 +7,7 @@
       "env": ["ANDROID_HOME"],
       "inputs": [
         "$TURBO_ROOT$/package.json",
+        "$TURBO_ROOT$/scripts/prebuilt-config.js",
         "$TURBO_ROOT$/react-native.config.js",
         "$TURBO_ROOT$/android/**",
         "!$TURBO_ROOT$/android/build/**",
@@ -37,6 +38,7 @@
       ],
       "inputs": [
         "$TURBO_ROOT$/package.json",
+        "$TURBO_ROOT$/scripts/prebuilt-config.js",
         "$TURBO_ROOT$/*.podspec",
         "$TURBO_ROOT$/ios/**",
         "!$TURBO_ROOT$/ios/libs/**",

@@ -5,7 +5,7 @@ const { resolvePrebuiltConfig } = require('./prebuilt-config');
 const packageRoot = path.resolve(__dirname, '..');
 
 module.exports = function godotSpmAutolinkingPlugin(context) {
-  const selection = resolvePrebuiltConfig(context.appRoot);
+  const selection = resolvePrebuiltConfig(context.appRoot, 'ios');
   const iosRoot =
     context.autolinking?.project?.ios?.sourceDir ||
     path.join(context.appRoot, 'ios');

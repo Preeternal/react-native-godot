@@ -22,8 +22,9 @@
  * Additional behaviour:
  * - If the target extraction folder (`destination_base_dir/name/version`) already
  *   exists and is not empty, the script skips processing that entry.
- * - The app's reactNativeGodot.microphone selects one complete release set.
- * - --with-recording / --without-recording save that choice in the app package.json.
+ * - The app's global and platform microphone settings select each platform's release set.
+ * - --with-recording / --without-recording save the global choice; adding
+ *   --platform saves a platform override.
  * - Previously installed versions are preserved when switching variants.
  *
  * NOTE:
@@ -149,12 +150,18 @@ function resolveRepoRelative(relativePath) {
  */
 (async () => {
   const options = parseArguments(process.argv.slice(2));
+  if (options.platform != null && options.microphone === undefined) {
+    throw new Error(
+      '--platform requires --with-recording or --without-recording.'
+    );
+  }
   if (options.microphone !== undefined) {
-    setMicrophone(options.appRoot, options.microphone);
+    setMicrophone(options.appRoot, options.microphone, options.platform);
   }
   const selection = resolvePrebuiltConfig(options.appRoot);
   console.log(
-    `LibGodot microphone: ${selection.microphone ? 'enabled (.1)' : 'excluded (.2)'}`
+    `LibGodot microphone: android=${selection.microphones.android ? 'enabled (.1)' : 'excluded (.2)'}, ` +
+      `ios=${selection.microphones.ios ? 'enabled (.1)' : 'excluded (.2)'}`
   );
   // Determine whether checksum verification should be performed.
   const skipChecksum =

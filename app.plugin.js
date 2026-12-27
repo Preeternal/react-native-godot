@@ -61,7 +61,8 @@ function isGodotMavenRepository(repository) {
 
 function addGodotMavenRepository(properties, platformProjectRoot) {
   const libGodotAndroid = resolvePrebuiltConfig(
-    platformProjectRoot
+    platformProjectRoot,
+    'android'
   ).prebuiltFiles.find((entry) => entry.name === 'libgodot-android');
   const property = properties.find(
     (entry) => entry.type === 'property' && entry.key === GODOT_MAVEN_PROPERTY

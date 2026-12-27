@@ -100,6 +100,7 @@ def prefabHeadersDir = project.file("$buildDir/prefab-headers/rtngodot")
 def selectionProcess = [
     "node", file("$projectDir/../scripts/prebuilt-config.js").absolutePath,
     "--app-root", rootProject.projectDir.absolutePath,
+    "--platform", "android",
 ].execute(null, projectDir)
 def selectionOut = new StringBuilder()
 def selectionErr = new StringBuilder()

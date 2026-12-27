@@ -9,7 +9,9 @@ import {
 
 const mockTurboModuleGet = jest.fn();
 const mockCreateWorkletRuntime = jest.fn();
-const mockRunOnRuntimeAsync = jest.fn();
+const mockRunOnRuntimeAsync = jest.fn(
+  async (_runtime: unknown, worklet: () => unknown) => worklet()
+);
 
 jest.mock('react-native', () => ({
   TurboModuleRegistry: {
@@ -22,36 +24,29 @@ jest.mock('react-native-worklets', () => ({
   runOnRuntimeAsync: mockRunOnRuntimeAsync,
 }));
 
-type TestGlobals = typeof globalThis & {
-  RTNGodot?: unknown;
-  __godotWorkletRuntime?: unknown;
-};
-
-const testGlobals = globalThis as TestGlobals;
-
 describe('runOnGodotThread', () => {
   beforeEach(() => {
     jest.resetModules();
     mockTurboModuleGet.mockReset().mockReturnValue(null);
     mockCreateWorkletRuntime.mockReset();
-    mockRunOnRuntimeAsync.mockReset();
-    delete testGlobals.RTNGodot;
-    delete testGlobals.__godotWorkletRuntime;
-    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    mockRunOnRuntimeAsync.mockClear();
   });
 
   afterEach(() => {
     jest.restoreAllMocks();
-    delete testGlobals.RTNGodot;
-    delete testGlobals.__godotWorkletRuntime;
+    globalThis.RTNGodot = undefined;
+    globalThis.__godotWorkletRuntime = undefined;
   });
 
   it('rejects when the Godot worklet runtime is not installed', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
     const { runOnGodotThread } = await import('../NativeNativeGodotModule');
 
-    await expect(runOnGodotThread(() => 'unused')).rejects.toThrow(
+    const worklet = jest.fn();
+    await expect(runOnGodotThread(worklet)).rejects.toThrow(
       'NativeGodotModule worklet runtime is not installed'
     );
+    expect(worklet).not.toHaveBeenCalled();
     expect(mockRunOnRuntimeAsync).not.toHaveBeenCalled();
   });
 
@@ -71,17 +66,13 @@ describe('runOnGodotThread', () => {
     };
     const mockInstaller = {
       installTurboModule: jest.fn(() => {
-        testGlobals.RTNGodot = mockGodotModule;
+        globalThis.RTNGodot = mockGodotModule;
         return true;
       }),
     };
 
     mockTurboModuleGet.mockReturnValue(mockInstaller);
     mockCreateWorkletRuntime.mockReturnValue(mockRuntime);
-    mockRunOnRuntimeAsync.mockImplementation((...args: unknown[]) => {
-      const worklet = args[1] as () => unknown;
-      return Promise.resolve(worklet());
-    });
 
     const { runOnGodotThread } = await import('../NativeNativeGodotModule');
     const worklet = jest.fn(() => 'godot-result');
@@ -89,6 +80,10 @@ describe('runOnGodotThread', () => {
     await expect(runOnGodotThread(worklet)).resolves.toBe('godot-result');
     expect(mockInstaller.installTurboModule).toHaveBeenCalledTimes(1);
     expect(mockGodotModule.createGodotQueue).toHaveBeenCalledTimes(1);
+    expect(mockCreateWorkletRuntime).toHaveBeenCalledWith(
+      expect.objectContaining({ queue: mockGodotQueue })
+    );
+    expect(worklet).toHaveBeenCalledTimes(1);
     expect(mockRunOnRuntimeAsync).toHaveBeenCalledWith(mockRuntime, worklet);
   });
 });

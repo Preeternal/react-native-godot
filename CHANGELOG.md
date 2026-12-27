@@ -1,5 +1,15 @@
 # Releases
 
+## Unreleased
+
+- [Select microphone capture per platform](README.md#select-microphone-capture-per-platform)
+  with `reactNativeGodot.platforms.android.microphone` or
+  `reactNativeGodot.platforms.ios.microphone`. Both inherit the global
+  setting by default. The downloader now accepts `--platform android|ios`
+  with either recording flag.
+
+---
+
 ## v0.2.3 — AGP 9 compatibility
 
 ### Android / AGP

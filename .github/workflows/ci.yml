@@ -326,10 +326,12 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - xcode: '26'
+          - xcode: '26.2'
+            runner: macos-15
           - xcode: latest-stable
+            runner: macos-latest
 
-    runs-on: macos-latest
+    runs-on: ${{ matrix.runner }}
     name: iOS checks (Xcode ${{ matrix.xcode }})
 
     env:
@@ -349,11 +351,9 @@ jobs:
         uses: ./.github/actions/setup
 
       - name: Verify ARM64 Simulator prebuilts
-        if: ${{ !cancelled() }}
         run: python3 scripts/ci/verify-ios-simulator.py --arch arm64
 
       - name: Cache turborepo for iOS
-        if: ${{ !cancelled() }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.TURBO_CACHE_DIR }}
@@ -362,20 +362,21 @@ jobs:
             ${{ runner.os }}-${{ matrix.xcode }}-turborepo-ios-
 
       - name: Use appropriate Xcode version
-        if: ${{ !cancelled() }}
         uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         with:
           xcode-version: ${{ env.XCODE_VERSION }}
 
+      - name: Install Ruby dependencies
+        id: bundle
+        working-directory: example
+        run: bundle install
+
       - name: Install CocoaPods
-        if: ${{ !cancelled() }}
         run: |
           cd example
-          bundle install
           bundle exec pod install --project-directory=ios
 
       - name: Build example for iOS
-        if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
           IOS_BUILD_LOG="$RUNNER_TEMP/ios-build-${{ matrix.xcode }}.log"
@@ -397,7 +398,7 @@ jobs:
           path: ${{ runner.temp }}/ios-build-${{ matrix.xcode }}.log
 
       - name: Cache React Native SwiftPM artifacts
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/Library/Caches/ReactNative/spm-artifacts
@@ -406,7 +407,8 @@ jobs:
             ${{ runner.os }}-${{ matrix.xcode }}-react-native-spm-
 
       - name: Prepare SPM-compatible example
-        if: ${{ !cancelled() }}
+        id: prepare_spm
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
         working-directory: example
         run: |
           node <<'NODE'
@@ -423,18 +425,17 @@ jobs:
           NODE
 
       - name: Enable SwiftPM integration
-        if: ${{ !cancelled() }}
+        id: spm
+        if: ${{ !cancelled() && steps.prepare_spm.outcome == 'success' }}
         working-directory: example
         run: |
           set -euo pipefail
-          bundle exec pod deintegrate ios/RTNGodotViewExample.xcodeproj
-          rm -rf ios/Pods
           cd ios
-          bundle exec npx react-native spm --deintegrate
-          bundle exec npx react-native spm --yes
+          bundle exec npx react-native spm add --deintegrate --yes
+          if [[ -d Pods ]]; then mv Pods "$RUNNER_TEMP/godot-pods"; fi
 
       - name: Build example for iOS with SwiftPM
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.spm.outcome == 'success' }}
         run: |
           set -euo pipefail
           IOS_BUILD_LOG="$RUNNER_TEMP/ios-spm-build-${{ matrix.xcode }}.log"
@@ -459,7 +460,7 @@ jobs:
           fi
 
       - name: Verify podless SwiftPM integration
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.spm.outcome == 'success' }}
         run: |
           set -euo pipefail
           test ! -d example/ios/Pods

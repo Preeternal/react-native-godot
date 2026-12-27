@@ -388,37 +388,50 @@ references at compile time. Muting audio or disabling input at runtime cannot
 remove those references. See Apple's [protected resource requirements](https://developer.apple.com/documentation/uikit/requesting-access-to-protected-resources).
 Other SDKs in your app may still require their own purpose strings.
 
-### Enable microphone capture
+### Select microphone capture per platform
 
-Add this top-level setting to **your app's** `package.json`:
+To enable capture on both platforms, set `reactNativeGodot.microphone` to
+`true` in your app's `package.json`. To enable it on Android only, use this
+configuration (swap `android` for `ios` for iOS only).
 
 ```json
 {
   "reactNativeGodot": {
-    "microphone": true
+    "platforms": {
+      "android": { "microphone": true }
+    }
   }
 }
 ```
 
-Then download the selected binaries from your app directory:
+Each platform uses its own boolean first, then the global value, then `false`.
+An explicit `false` overrides a global `true`. Remove the platform's
+`microphone` field to inherit again.
+
+The downloader, Gradle, Expo, CocoaPods and React Native SwiftPM autolinking
+use the same selection. Each platform gets LibGodot and matching bindings
+for Godot 4.7.2, either `4.7.2.preeternal.1` with capture or
+`4.7.2.preeternal.2` without it.
+
+After editing `package.json`, run this from the app directory.
 
 ```sh
 node node_modules/@preeternal/react-native-godot/scripts/download-prebuilt.js
 ```
 
-Refresh iOS native dependencies (`bundle exec pod install` in `ios`, or
-`npx react-native spm` for SwiftPM), then rebuild the native app. Expo apps use
-the same `package.json` setting and also need a new native build.
+Alternatively, append `--with-recording` or `--without-recording` to save
+the global value without clearing overrides. Add `--platform android` or
+`--platform ios` to change only that override. The downloader always
+processes both platforms.
 
-This selects recording-capable LibGodot `4.7.2.preeternal.1` instead of the
-default `4.7.2.preeternal.2`, with matching bindings. Both use Godot 4.7.2.
-Set `microphone` to `false` or remove it, then repeat these steps to return to
-the default. This is a native build choice; JavaScript reload cannot change it.
+Refresh affected native projects and rebuild. For iOS, run
+`bundle exec pod install` or `npx react-native spm` in `ios`. For Expo,
+rerun `npx expo prebuild` before rebuilding your Development Build.
 
-Configure `NSMicrophoneUsageDescription` on iOS, `RECORD_AUDIO` and runtime
-permission handling on Android, and `audio/driver/enable_input=true` in your
-Godot project. Re-export after changing Godot settings. The library does not
-request microphone permission for you.
+Your app handles microphone permissions on platforms that record audio.
+Set `NSMicrophoneUsageDescription` on iOS or declare and request
+`RECORD_AUDIO` on Android. Enable `audio/driver/enable_input=true` in
+your Godot project and re-export it.
 
 ### Silent previews and background music
 
@@ -548,7 +561,7 @@ content together:
 3. Review renderer arguments. An iOS device now defaults to Metal/Mobile;
    choose `opengl3` / `gl_compatibility` explicitly to retain Compatibility.
    Check lighting, shaders and the first visible frame on real devices.
-4. If your app records audio, [enable microphone capture](#enable-microphone-capture)
+4. If your app records audio, [select microphone capture per platform](#select-microphone-capture-per-platform)
    and configure permissions. Playback-only apps can use the default build.
 5. Check Start → Stop → Start, pause/resume, navigation, resize and any named
    windows used by your app. Drop old Godot object references after Stop.
