@@ -50,7 +50,7 @@
     "download-prebuilt": "node scripts/download-prebuilt.js",
     "check:packaged-artifacts": "bash scripts/check-packaged-artifacts.sh",
     "typecheck": "tsc",
-    "test": "node --test scripts/__tests__/*.test.cjs && jest --passWithNoTests",
+    "test": "node --test scripts/__tests__/*.test.cjs && jest",
     "release": "release-it --only-version",
     "lint": "eslint \"**/*.{js,cjs,mjs,ts,tsx}\""
   },
