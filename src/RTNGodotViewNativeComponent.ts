@@ -28,13 +28,13 @@ import type { CodegenTypes, HostComponent, ViewProps } from 'react-native';
 import { codegenNativeComponent } from 'react-native';
 
 export interface NativeProps extends ViewProps {
-  windowName?: string;
-  androidFrameRequest?: CodegenTypes.Int32;
-  onSurfaceReady?: CodegenTypes.DirectEventHandler<
-    Readonly<{ requestId: CodegenTypes.Int32 }>
-  >;
+    windowName?: string;
+    androidFrameRequest?: CodegenTypes.Int32;
+    onSurfaceReady?: CodegenTypes.DirectEventHandler<
+        Readonly<{ requestId: CodegenTypes.Int32 }>
+    >;
 }
 
 export default codegenNativeComponent<NativeProps>(
-  'RTNGodotView'
+    'RTNGodotView'
 ) as HostComponent<NativeProps>;

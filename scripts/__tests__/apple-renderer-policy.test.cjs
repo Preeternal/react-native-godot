@@ -6,18 +6,18 @@ const os = require('node:os');
 const path = require('node:path');
 
 test('Apple renderer defaults and explicit requests match the target policy', (t) => {
-  const compiler = [process.env.CXX, 'clang++', 'c++']
-    .filter(Boolean)
-    .find((candidate) => spawnSync(candidate, ['--version']).status === 0);
-  if (!compiler) return t.skip('A C++20 compiler is unavailable');
-  const directory = fs.mkdtempSync(
-    path.join(os.tmpdir(), 'godot-renderer-policy-')
-  );
-  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
-  const source = path.join(directory, 'policy.cpp');
-  fs.writeFileSync(
-    source,
-    `
+    const compiler = [process.env.CXX, 'clang++', 'c++']
+        .filter(Boolean)
+        .find((candidate) => spawnSync(candidate, ['--version']).status === 0);
+    if (!compiler) return t.skip('A C++20 compiler is unavailable');
+    const directory = fs.mkdtempSync(
+        path.join(os.tmpdir(), 'godot-renderer-policy-')
+    );
+    t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+    const source = path.join(directory, 'policy.cpp');
+    fs.writeFileSync(
+        source,
+        `
 #include "AppleRendererPolicy.h"
 using rn_godot::select_apple_renderer;
 constexpr auto device = select_apple_renderer(false);
@@ -34,17 +34,17 @@ static_assert(!select_apple_renderer(true, "opengl3", "mobile").error.empty());
 static_assert(select_apple_renderer(true, "opengl3_angle").method == "gl_compatibility");
 static_assert(select_apple_renderer(false, "vulkan", "mobile").driver == "vulkan");
 `
-  );
-  const result = spawnSync(
-    compiler,
-    [
-      '-std=c++20',
-      '-fsyntax-only',
-      '-I',
-      path.resolve(__dirname, '../../cpp'),
-      source,
-    ],
-    { encoding: 'utf8' }
-  );
-  assert.equal(result.status, 0, result.stdout + result.stderr);
+    );
+    const result = spawnSync(
+        compiler,
+        [
+            '-std=c++20',
+            '-fsyntax-only',
+            '-I',
+            path.resolve(__dirname, '../../cpp'),
+            source,
+        ],
+        { encoding: 'utf8' }
+    );
+    assert.equal(result.status, 0, result.stdout + result.stderr);
 });
