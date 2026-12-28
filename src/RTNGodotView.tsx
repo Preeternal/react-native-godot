@@ -1,8 +1,9 @@
-import type { ViewProps } from 'react-native';
+import type { NativeSyntheticEvent, ViewProps } from 'react-native';
 
 export type RTNGodotViewProps = ViewProps & {
   windowName?: string;
-  onSurfaceReady?: () => void;
+  androidFrameRequest?: number;
+  onSurfaceReady?: (event: NativeSyntheticEvent<{ requestId: number }>) => void;
 };
 
 export function RTNGodotView(_props: RTNGodotViewProps): never {

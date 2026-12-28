@@ -15,7 +15,10 @@ loads the exported resources from `android/app/src/main/assets`.
 
 The native iOS bridge selects the renderer before creating the instance:
 Metal/Mobile on a physical iPhone or iPad, OpenGL ES 3/Compatibility in
-Simulator. Android uses OpenGL compatibility. The example does not force
+Simulator. Android defaults to OpenGL compatibility. **Start 1 Vulkan**
+requests Vulkan/Mobile for the first project on compatible SDKs and devices.
+Stop before changing renderers and check the actual driver in the
+`[Main] renderer` log. The example does not force
 Metal for every iOS target or retry with another renderer after a failure.
 See the library's [renderer choices and device caveats](../README.md#choosing-a-renderer)
 for explicit OpenGL, Metal and Vulkan arguments.
@@ -23,6 +26,30 @@ for explicit OpenGL, Metal and Vulkan arguments.
 Initialization errors show an alert. A native process crash cannot be caught
 by this alert. Simulator results do not verify device Metal or predict its
 performance; benchmark and check visual differences on a physical device.
+
+## Android first frame
+
+1. Press **Start 1**. Alternate **A · Cube** and **B · Torus**. Each press
+   replaces the main view and changes the scene in one running instance.
+   Repeat B, then switch A → B → A quickly.
+2. Press **Attach** to mount a hidden view while the old scene is still
+   running. Wait for the attach log, then select A or B. This uses the
+   prepared view. No previous shape should appear in it.
+3. Pause, select a scene and leave the engine paused. The example reports
+   a timeout after five seconds. Resume and select the scene again to retry.
+   Also test rotating, backgrounding, returning and Stop followed by Start.
+4. Repeat with **Start 1 Vulkan** on a compatible device. Record the SDK,
+   driver, GPU and OS for each run. Capture the display externally to check
+   the first visible shape and any blank frames.
+
+```sh
+adb logcat -v threadtime RTNGodotView:I LibGodot:I LibGodotJNI:I ReactNativeJS:I '*:S'
+```
+
+Compare request, attach/resize, scene selection, main draw, reveal and
+detach. Match the request ID in JS with the native token in the attach
+and reveal logs. The elapsed time ends at the JS readiness callback.
+Use video for tap-to-visible-frame timing.
 
 ## Prerequisites
 
@@ -137,6 +164,10 @@ From the repository root:
 ```sh
 yarn example typecheck
 ```
+
+The editor and the example typecheck use the same source export as Metro.
+CI also runs `yarn example typecheck --customConditions react-native` after
+building the library to check the generated declarations in `lib/`.
 
 The native projects, Metro configuration, codegen integration, and build
 commands follow the Community CLI template.

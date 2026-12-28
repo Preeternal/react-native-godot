@@ -7,7 +7,7 @@ import android.util.DisplayMetrics
 import android.util.Log
 import android.view.Surface
 import android.view.SurfaceControl
-import android.view.SurfaceHolder
+import com.facebook.react.bridge.UiThreadUtil
 import org.godotengine.godot.io.directory.DirectoryAccessHandler
 import org.godotengine.godot.io.file.FileAccessHandler
 import org.godotengine.godot.plugin.GodotPlugin
@@ -16,80 +16,75 @@ import org.godotengine.godot.utils.GodotNetUtils
 class RTNLibGodot private constructor() {
   private class WindowSurfaceData(
     val control: SurfaceControl,
-    width: Int,
-    height: Int,
-    val persistent: Boolean,
+    var width: Int,
+    var height: Int,
   ) {
-    var attachedControl: SurfaceControl? = null
-    var attachedSurface: Surface? = null
-    val surface: Surface = Surface(control)
-    var width: Int = width
-    var height: Int = height
+    val surface = Surface(control)
   }
 
-  fun updateWindow(
+  private val frames = MainSurfaceFrames<RTNGodotView>()
+
+  internal fun requestFrame(view: RTNGodotView) {
+    val window = mainWindow ?: return
+    updateWindow("", view, window.width, window.height, firstChange = false, requestChanged = true)
+  }
+
+  internal fun updateWindow(
     name: String,
-    control: SurfaceControl,
-    holder: SurfaceHolder,
-    format: Int,
+    view: RTNGodotView,
     width: Int,
     height: Int,
+    firstChange: Boolean,
+    requestChanged: Boolean = false,
   ) {
     if (name.isNotEmpty()) {
-      updateWindowNative(name, holder.surface, width, height)
+      updateWindowNative(name, view.holder.surface, width, height, 0)
       return
     }
-
-    val window = getOrCreateWindowSurface(name, width, height)
-    val holderSurface = holder.surface
-    val surfaceChanged = window.attachedControl != control || window.attachedSurface != holderSurface
-
-    if (surfaceChanged) {
-      window.attachedControl = null
-      window.attachedSurface = null
-      Log.i(TAG, "Attaching and resizing surface to: $width $height")
-      SurfaceControl.Transaction().use { transaction ->
-        transaction.reparent(window.control, control)
+    val token = frames.attach(view, view.frameRequest, firstChange) ?: return
+    val window = checkNotNull(mainWindow)
+    Log.i(TAG, "Attach/resize ${view.id} ${width}x$height request=${view.frameRequest} token=$token")
+    SurfaceControl.Transaction().use { transaction ->
+      if (firstChange) {
+        transaction.reparent(window.control, view.surfaceControl)
         transaction.setLayer(window.control, 1)
-        transaction.setVisibility(window.control, true)
-        if (window.width != width || window.height != height) {
-          transaction.setBufferSize(window.control, width, height)
-          window.width = width
-          window.height = height
-        }
-        transaction.apply()
       }
-      window.attachedControl = control
-      window.attachedSurface = holderSurface
-    } else if (window.width != width || window.height != height) {
-      Log.i(TAG, "Resizing surface to: $width $height")
-      SurfaceControl.Transaction().use { transaction ->
+      // Keep already visible content during a resize-only transition.
+      if (firstChange || requestChanged) transaction.setVisibility(window.control, false)
+      if (window.width != width || window.height != height) {
         transaction.setBufferSize(window.control, width, height)
         window.width = width
         window.height = height
+      }
+      transaction.apply()
+    }
+    updateWindowNative(name, window.surface, width, height, token)
+  }
+
+  internal fun removeWindow(name: String, view: RTNGodotView) {
+    if (name.isEmpty()) {
+      if (!frames.detach(view)) return
+      Log.i(TAG, "Detach ${view.id} request=${view.frameRequest}")
+      val window = checkNotNull(mainWindow)
+      SurfaceControl.Transaction().use { transaction ->
+        transaction.reparent(window.control, null)
+        transaction.setVisibility(window.control, false)
         transaction.apply()
       }
     }
-
-    updateWindowNative(name, window.surface, width, height)
+    removeWindowNative(name)
   }
 
-  fun removeWindow(name: String) {
-    val window = windowData[name]
-    if (window == null) {
-      removeWindowNative(name)
-      return
-    }
-
+  private fun reveal(token: Long, engine: Long) {
+    if (!isCurrentEngineNative(engine)) return
+    val view = frames.consume(token) ?: return
+    if (!view.holder.surface.isValid) return
     SurfaceControl.Transaction().use { transaction ->
-      transaction.reparent(window.control, null)
-      transaction.setVisibility(window.control, false)
+      transaction.setVisibility(checkNotNull(mainWindow).control, true)
       transaction.apply()
     }
-    window.attachedControl = null
-    window.attachedSurface = null
-    removeWindowNative(name)
-    if (!window.persistent) windowData.remove(name)
+    Log.i(TAG, "Reveal ${view.id} request=${view.frameRequest} token=$token")
+    view.notifySurfaceReady()
   }
 
   @Synchronized
@@ -105,7 +100,12 @@ class RTNLibGodot private constructor() {
     val metrics = DisplayMetrics()
     @Suppress("DEPRECATION")
     currentActivity.windowManager.defaultDisplay.getMetrics(metrics)
-    getOrCreateWindowSurface("", metrics.widthPixels, metrics.heightPixels)
+    val control = SurfaceControl.Builder()
+      .setBufferSize(metrics.widthPixels, metrics.heightPixels)
+      .setFormat(PixelFormat.RGBA_8888)
+      .setName("Godot main")
+      .build()
+    mainWindow = WindowSurfaceData(control, metrics.widthPixels, metrics.heightPixels)
 
     // Embedded creation owns the engine. Do not call Godot.initEngine(), which
     // initializes a second engine through the standalone Android JNI API.
@@ -116,7 +116,7 @@ class RTNLibGodot private constructor() {
       DirectoryAccessHandler(context),
       FileAccessHandler(context),
       RTNGodotIO(context) { hostActivity },
-      checkNotNull(windowData[""]).surface,
+      checkNotNull(mainWindow).surface,
       metrics.widthPixels,
       metrics.heightPixels,
     )
@@ -135,7 +135,8 @@ class RTNLibGodot private constructor() {
     throw UnsupportedOperationException("Cannot register standalone Android plugin: ${plugin.javaClass.name}")
   }
 
-  private external fun updateWindowNative(name: String, surface: Surface, width: Int, height: Int)
+  private external fun isCurrentEngineNative(engine: Long): Boolean
+  private external fun updateWindowNative(name: String, surface: Surface, width: Int, height: Int, token: Long)
   private external fun removeWindowNative(name: String)
 
   private external fun cleanup()
@@ -170,25 +171,15 @@ class RTNLibGodot private constructor() {
     @Volatile private var hostActivity: Activity? = null
 
     private val INSTANCE = RTNLibGodot()
-    private val windowData = HashMap<String, WindowSurfaceData>()
+    private var mainWindow: WindowSurfaceData? = null
 
     @JvmStatic
     fun getInstance(): RTNLibGodot = INSTANCE
 
-    private fun createWindowSurface(name: String, width: Int, height: Int) {
-      val control = SurfaceControl.Builder()
-        .setBufferSize(width, height)
-        .setFormat(PixelFormat.RGBA_8888)
-        .setName(name)
-        .build()
-      windowData[name] = WindowSurfaceData(control, width, height, name.isEmpty())
+    @JvmStatic
+    private fun onMainFrameDrawn(token: Long, engine: Long) {
+      UiThreadUtil.runOnUiThread { INSTANCE.reveal(token, engine) }
     }
-
-    private fun getOrCreateWindowSurface(name: String, width: Int, height: Int): WindowSurfaceData =
-      windowData[name] ?: run {
-        createWindowSurface(name, width, height)
-        checkNotNull(windowData[name])
-      }
 
     @JvmStatic
     private external fun initialize(

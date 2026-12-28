@@ -1,6 +1,7 @@
 {
   "extends": "@react-native/typescript-config",
   "compilerOptions": {
+    "customConditions": ["react-native", "preeternal-react-native-godot-source"],
     "strict": true
   },
   "include": ["index.js", "src/**/*.ts", "src/**/*.tsx"]

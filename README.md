@@ -289,6 +289,58 @@ For previews shown across several screens, reuse the instance and pause it
 when it is idle instead of loading the project on every navigation. Release
 scene references and signal handlers when their consumer goes away.
 
+### Surface readiness and the first frame
+
+On iOS and Android, the bridge sends `onSurfaceReady` after it asks the
+platform to reveal the rendering layer. A resize can trigger another event.
+Track scene readiness separately. The event alone cannot identify the
+visible scene or tell you when a frame reached the display.
+
+#### iOS
+
+When a view acquires the rendering layer or its pixel size changes, the
+bridge hides the layer, resizes the Godot window and runs one iteration.
+Before revealing the layer it checks that the view still owns it and the
+resize is current. On iOS, `nativeEvent.requestId` is always `0`.
+
+Changing scenes in the same view at the same size does not trigger a new
+event. Keep the existing surface readiness and track the new scene's load
+state separately. iOS ignores `androidFrameRequest`.
+
+#### Android main window
+
+The main window retains its buffer across views. The bridge hides the
+layer when attaching it to a new view. It checks the drawable size before
+an iteration, waits for Godot's draw count to advance and synchronizes the
+rendering thread. The UI thread then submits the visibility transaction
+for the current attachment and request. The engine must be running and
+drawing.
+
+Omitting `androidFrameRequest` or passing zero selects automatic mode.
+The layer appears even without a handler. In this mode, `nativeEvent.requestId`
+is `0`. Android named windows ignore this prop and do not emit this event.
+
+For a scene change, set `androidFrameRequest={-1}` while preparing content.
+After the target scene is active on the Godot thread, pass a fresh positive
+32-bit integer. Keep that value until the next content change. The same
+protocol works when reusing a mounted view.
+
+```tsx
+<RTNGodotView
+  style={styles.preview}
+  androidFrameRequest={sceneReady ? requestId : -1}
+  onSurfaceReady={({ nativeEvent }) => {
+    if (nativeEvent.requestId === requestId) showControls();
+  }}
+/>
+```
+
+A resize invalidates pending draws and can produce another event with the
+same ID. Already visible content stays visible during a resize alone.
+Check the latest request ID when handling queued events. Keep a placeholder
+and offer a retry if loading fails or no event arrives.
+See the [scene switch example](example/README.md#android-first-frame).
+
 ### Named windows
 
 Create a Godot subwindow with the matching name, then embed it in another view:

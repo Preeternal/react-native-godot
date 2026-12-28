@@ -23,6 +23,14 @@ class RTNGodotViewManager : SimpleViewManager<RTNGodotView>(),
     return RTNGodotView(context)
   }
 
+  override fun getExportedCustomDirectEventTypeConstants(): MutableMap<String, Any> =
+    mutableMapOf("topSurfaceReady" to mapOf("registrationName" to "onSurfaceReady"))
+
+  @ReactProp(name = "androidFrameRequest")
+  override fun setAndroidFrameRequest(view: RTNGodotView, value: Int) {
+    view.frameRequest = value
+  }
+
   @ReactProp(name = "windowName")
   override fun setWindowName(view: RTNGodotView?, value: String?) {
     view?.setWindowName(value)

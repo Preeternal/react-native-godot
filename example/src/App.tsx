@@ -18,6 +18,8 @@ import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
+import { AndroidMainWindow } from './AndroidMainWindow';
+
 type RootStackParamList = {
   MainWindow: undefined;
   SubWindow: undefined;
@@ -25,7 +27,7 @@ type RootStackParamList = {
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
-function initGodot(name: string) {
+function initGodot(name: string, driver: 'opengl3' | 'vulkan' = 'opengl3') {
   const args =
     Platform.OS === 'android'
       ? ['--path', '/' + name]
@@ -34,9 +36,9 @@ function initGodot(name: string) {
   if (Platform.OS === 'android') {
     args.push(
       '--rendering-driver',
-      'opengl3',
+      driver,
       '--rendering-method',
-      'gl_compatibility'
+      driver === 'vulkan' ? 'mobile' : 'gl_compatibility'
     );
   }
   // The iOS bridge chooses Metal on devices and OpenGL in Simulator before create.
@@ -50,10 +52,16 @@ function initGodot(name: string) {
         'Godot initialization failed. See the native engine log for details.'
       );
     }
-  }).catch((error: unknown) => {
-    const message = error instanceof Error ? error.message : String(error);
-    Alert.alert('Godot failed to start', message, [{ text: 'OK' }]);
-  });
+    const renderer = RTNGodot.API().RenderingServer;
+    return `${renderer.get_current_rendering_driver_name()} / ${renderer.get_current_rendering_method()}`;
+  })
+    .then((renderer) => {
+      if (renderer) console.info(`[Main] renderer ${renderer}`);
+    })
+    .catch((error: unknown) => {
+      const message = error instanceof Error ? error.message : String(error);
+      Alert.alert('Godot failed to start', message, [{ text: 'OK' }]);
+    });
 }
 
 function pauseGodot() {
@@ -65,7 +73,7 @@ function resumeGodot() {
 }
 
 function destroyGodot() {
-  runOnGodotThread(() => {
+  return runOnGodotThread(() => {
     'worklet';
     RTNGodot.destroyInstance();
   });
@@ -126,12 +134,24 @@ function closeSubwindow() {
 function MainWindow({
   navigation,
 }: NativeStackScreenProps<RootStackParamList, 'MainWindow'>) {
+  const [session, setSession] = React.useState(0);
+  const stop = () => {
+    destroyGodot()
+      .then(() => setSession((current) => current + 1))
+      .catch(console.error);
+  };
   return (
     <View style={styles.container}>
       <View style={styles.buttonContainer}>
         <Button title="Start 1" onPress={() => initGodot('GodotTest')} />
         <Button title="Start 2" onPress={() => initGodot('GodotTest2')} />
-        <Button title="Stop" onPress={destroyGodot} />
+        {Platform.OS === 'android' && (
+          <Button
+            title="Start 1 Vulkan"
+            onPress={() => initGodot('GodotTest', 'vulkan')}
+          />
+        )}
+        <Button title="Stop" onPress={stop} />
         <Button title="Pause" onPress={pauseGodot} />
         <Button title="Resume" onPress={resumeGodot} />
         <Button
@@ -142,7 +162,11 @@ function MainWindow({
         />
       </View>
       <View style={styles.godotContainer}>
-        <RTNGodotView style={styles.godot} />
+        {Platform.OS === 'android' ? (
+          <AndroidMainWindow key={session} />
+        ) : (
+          <RTNGodotView style={styles.godot} />
+        )}
       </View>
     </View>
   );
@@ -192,15 +216,13 @@ const styles = StyleSheet.create({
     flexDirection: 'column',
   },
   buttonContainer: {
-    flex: 1,
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'center',
     alignItems: 'center',
-    height: 20,
   },
   godotContainer: {
-    flex: 8,
+    flex: 1,
     padding: 20,
   },
   godot: {

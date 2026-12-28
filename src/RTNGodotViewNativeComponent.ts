@@ -29,7 +29,10 @@ import { codegenNativeComponent } from 'react-native';
 
 export interface NativeProps extends ViewProps {
   windowName?: string;
-  onSurfaceReady?: CodegenTypes.DirectEventHandler<Readonly<{}>>;
+  androidFrameRequest?: CodegenTypes.Int32;
+  onSurfaceReady?: CodegenTypes.DirectEventHandler<
+    Readonly<{ requestId: CodegenTypes.Int32 }>
+  >;
 }
 
 export default codegenNativeComponent<NativeProps>(

@@ -67,12 +67,15 @@ public:
 
 	static void set_java_vm(JavaVM *vm);
 
-	static void initialize(JNIEnv *env, jobject p_asset_manager, jobject p_net_utils, jobject p_dir_access_handler, jobject p_file_access_handler, jobject p_godot_io, jobject p_main_surface, jint p_width, jint p_height);
+	static void initialize(JNIEnv *env, jclass host, jobject p_asset_manager, jobject p_net_utils, jobject p_dir_access_handler, jobject p_file_access_handler, jobject p_godot_io, jobject p_main_surface, jint p_width, jint p_height);
 
 	static void cleanup(JNIEnv *env);
-	static void clear_input_state();
+	static void clear_instance_state();
 
-	static void updateWindowNative(JNIEnv *env, jstring p_name, jobject p_surface, jint p_width, jint p_height);
+	static void updateWindowNative(JNIEnv *env, jstring p_name, jobject p_surface, jint p_width, jint p_height, jlong frameToken);
+
+	static jlong beginMainFrame();
+	static void finishMainFrame(jlong token);
 
 	static void removeWindowNative(JNIEnv *env, jstring p_name);
 

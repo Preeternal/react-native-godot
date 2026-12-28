@@ -70,6 +70,7 @@ struct WindowData {
 	NativeWindowRef attachedSurface;
 	bool active = true;
 	bool updatePending = false;
+	jlong frameToken = 0;
 	uint64_t attachmentGeneration = 1;
 	WindowData(NativeWindowRef p_surface, int p_width, int p_height, int32_t p_id = -1) :
 			width(p_width), height(p_height), id(p_id), surface(std::move(p_surface)) {}
@@ -78,9 +79,19 @@ struct WindowData {
 static std::map<std::string, std::shared_ptr<WindowData>> windowMap;
 static std::mutex windowMapMutex;
 
-void LibGodot::initialize(JNIEnv *env, jobject p_asset_manager, jobject p_net_utils, jobject p_dir_access_handler, jobject p_file_access_handler, jobject p_godot_io, jobject p_main_surface, jint p_width, jint p_height) {
+static jclass hostClass = nullptr;
+static jmethodID onMainFrameDrawn = nullptr;
+
+// Only the Godot thread arms a frame, after applying the corresponding resize.
+static jlong pendingFrame = 0;
+static godot::Vector2i pendingSize;
+static int32_t framesBeforeDraw = 0;
+
+void LibGodot::initialize(JNIEnv *env, jclass host, jobject p_asset_manager, jobject p_net_utils, jobject p_dir_access_handler, jobject p_file_access_handler, jobject p_godot_io, jobject p_main_surface, jint p_width, jint p_height) {
 	LOGI("LibGodot::initialize");
 	env->GetJavaVM(&java_vm);
+	hostClass = static_cast<jclass>(env->NewGlobalRef(host));
+	onMainFrameDrawn = env->GetStaticMethodID(host, "onMainFrameDrawn", "(JJ)V");
 	asset_manager = env->NewGlobalRef(p_asset_manager);
 	net_utils = env->NewGlobalRef(p_net_utils);
 	dir_access_handler = env->NewGlobalRef(p_dir_access_handler);
@@ -136,6 +147,8 @@ void LibGodot::cleanup(JNIEnv *env) {
 	}
 	{
 		std::lock_guard<std::mutex> lock(windowMapMutex);
+		env->DeleteGlobalRef(hostClass);
+		hostClass = nullptr;
 		for (const auto &[name, state] : windowMap) {
 			state->active = false;
 			++state->attachmentGeneration;
@@ -162,6 +175,7 @@ void LibGodot::set_java_vm(JavaVM *vm) {
 
 static void applyWindowUpdate(const std::string &p_window_name, const std::shared_ptr<WindowData> &state) {
 	int p_width, p_height;
+	jlong frameToken;
 	NativeWindowRef surface;
 	{
 		std::lock_guard<std::mutex> lock(windowMapMutex);
@@ -169,6 +183,7 @@ static void applyWindowUpdate(const std::string &p_window_name, const std::share
 		if (!state->active) {
 			return;
 		}
+		frameToken = state->frameToken;
 		p_width = state->width;
 		p_height = state->height;
 		surface = state->surface;
@@ -225,9 +240,72 @@ static void applyWindowUpdate(const std::string &p_window_name, const std::share
 		LOGI("Resizing Window: %d %d %d", windowId, p_width, p_height);
 		dse->resize_window(godot::Vector2i(p_width, p_height), windowId);
 		std::lock_guard<std::mutex> lock(windowMapMutex);
+		if (p_window_name.empty() && state->active && state->frameToken == frameToken) {
+			pendingFrame = frameToken;
+			pendingSize = godot::Vector2i(p_width, p_height);
+		}
 		// Keep the borrowed window alive even if another request arrived during attach.
 		state->id = p_window_name.empty() || state->surface == surface ? windowId : -1;
 		state->attachedSurface = surface;
+	}
+}
+
+jlong LibGodot::beginMainFrame() {
+	if (!pendingFrame) {
+		return 0;
+	}
+	{
+		std::lock_guard<std::mutex> lock(windowMapMutex);
+		auto it = windowMap.find("");
+		if (it == windowMap.end() || it->second->frameToken != pendingFrame) {
+			pendingFrame = 0;
+			return 0;
+		}
+	}
+	auto *display = godot::DisplayServerEmbedded::get_singleton();
+	// EGL can still report the old drawable until the first swap after resize.
+	if (!display || !display->window_can_draw(0) || display->window_get_size(0) != pendingSize ||
+			!godot::RenderingServer::get_singleton()->is_render_loop_enabled()) {
+		return 0;
+	}
+	framesBeforeDraw = godot::Engine::get_singleton()->get_frames_drawn();
+	return pendingFrame;
+}
+
+void LibGodot::finishMainFrame(jlong token) {
+	if (token != pendingFrame) {
+		return;
+	}
+	const int32_t drawn = godot::Engine::get_singleton()->get_frames_drawn();
+	if (drawn == framesBeforeDraw) {
+		return;
+	}
+	// Drain a threaded renderer for the requested draw only. This is not a
+	// SurfaceFlinger presentation timestamp.
+	godot::RenderingServer::get_singleton()->force_sync();
+	pendingFrame = 0;
+	JNIEnv *env = get_jni_env();
+	if (!env) {
+		return;
+	}
+	jclass host;
+	{
+		std::lock_guard<std::mutex> lock(windowMapMutex);
+		auto it = windowMap.find("");
+		if (it == windowMap.end() || it->second->frameToken != token) {
+			return;
+		}
+		it->second->frameToken = 0;
+		host = static_cast<jclass>(env->NewLocalRef(hostClass));
+	}
+	if (host) {
+		LOGI("Main draw %d token=%lld", drawn, static_cast<long long>(token));
+		env->CallStaticVoidMethod(host, onMainFrameDrawn, token, static_cast<jlong>(GodotModule::get_singleton()->get_instance_generation()));
+		env->DeleteLocalRef(host);
+		if (env->ExceptionCheck()) {
+			env->ExceptionDescribe();
+			env->ExceptionClear();
+		}
 	}
 }
 
@@ -244,7 +322,7 @@ static void scheduleWindowUpdate(const std::string &name, const std::shared_ptr<
 	});
 }
 
-void LibGodot::updateWindowNative(JNIEnv *env, jstring p_name, jobject p_surface, jint p_width, jint p_height) {
+void LibGodot::updateWindowNative(JNIEnv *env, jstring p_name, jobject p_surface, jint p_width, jint p_height, jlong frameToken) {
 	std::string windowName;
 	{
 		jboolean isCopy;
@@ -273,6 +351,7 @@ void LibGodot::updateWindowNative(JNIEnv *env, jstring p_name, jobject p_surface
 		}
 		state->surface = std::move(surface);
 		state->active = true;
+		state->frameToken = frameToken;
 		state->width = p_width;
 		state->height = p_height;
 	}
@@ -294,6 +373,7 @@ void LibGodot::removeWindowNative(JNIEnv *env, jstring p_name) {
 		}
 		state = it->second;
 		state->active = false;
+		state->frameToken = 0;
 		++state->attachmentGeneration;
 		if (!windowName.empty()) {
 			windowMap.erase(it);
@@ -408,10 +488,12 @@ struct TouchPos {
 
 static std::map<int32_t, std::vector<TouchPos>> touches;
 
-void LibGodot::clear_input_state() {
+void LibGodot::clear_instance_state() {
+	pendingFrame = 0;
 	touches.clear();
 	std::lock_guard<std::mutex> lock(windowMapMutex);
 	for (const auto &[name, state] : windowMap) {
+		state->frameToken = 0;
 		state->id = name.empty() ? 0 : -1;
 	}
 }
@@ -419,11 +501,15 @@ void LibGodot::clear_input_state() {
 extern "C" {
 
 JNIEXPORT void JNICALL Java_com_preeternal_reactnativegodot_RTNLibGodot_initialize(JNIEnv *env, jclass clazz, jobject p_asset_manager, jobject p_net_utils, jobject p_dir_access_handler, jobject p_file_access_handler, jobject p_godot_io, jobject p_main_surface, jint p_width, jint p_height) {
-	LibGodot::initialize(env, p_asset_manager, p_net_utils, p_dir_access_handler, p_file_access_handler, p_godot_io, p_main_surface, p_width, p_height);
+	LibGodot::initialize(env, clazz, p_asset_manager, p_net_utils, p_dir_access_handler, p_file_access_handler, p_godot_io, p_main_surface, p_width, p_height);
 }
 
-JNIEXPORT void JNICALL Java_com_preeternal_reactnativegodot_RTNLibGodot_updateWindowNative(JNIEnv *env, jclass clazz, jstring p_name, jobject p_surface, jint p_width, jint p_height) {
-	LibGodot::updateWindowNative(env, p_name, p_surface, p_width, p_height);
+JNIEXPORT jboolean JNICALL Java_com_preeternal_reactnativegodot_RTNLibGodot_isCurrentEngineNative(JNIEnv *, jobject, jlong generation) {
+	return generation != 0 && GodotModule::get_singleton()->get_instance_generation() == static_cast<uint64_t>(generation);
+}
+
+JNIEXPORT void JNICALL Java_com_preeternal_reactnativegodot_RTNLibGodot_updateWindowNative(JNIEnv *env, jclass clazz, jstring p_name, jobject p_surface, jint p_width, jint p_height, jlong frameToken) {
+	LibGodot::updateWindowNative(env, p_name, p_surface, p_width, p_height, frameToken);
 }
 
 JNIEXPORT void JNICALL Java_com_preeternal_reactnativegodot_RTNLibGodot_removeWindowNative(JNIEnv *env, jclass clazz, jstring p_name) {

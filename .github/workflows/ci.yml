@@ -35,6 +35,9 @@ jobs:
       - name: Typecheck files
         run: yarn prepare && yarn typecheck && yarn example typecheck
 
+      - name: Check example against built declarations
+        run: yarn example typecheck --customConditions react-native
+
   test:
     runs-on: ubuntu-latest
 

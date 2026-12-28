@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- [Android main window](README.md#android-main-window) waits for a draw
+  before revealing a reattached layer. Use `androidFrameRequest` and
+  `onSurfaceReady` to coordinate scene changes. Rebuild the native host
+  with the updated Fabric spec and JNI bridge.
+
 - Check that Godot accepted a named window's native surface before forwarding
   Android input or attaching its iOS layer. A failed replacement can be retried.
 

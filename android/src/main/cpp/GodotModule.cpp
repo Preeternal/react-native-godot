@@ -483,7 +483,7 @@ void GodotModule::destroy_instance_on_godot_thread() {
 		data->mainSurface = godot::Ref<godot::RenderingNativeSurface>(nullptr);
 
 		_instanceGeneration.store(0);
-		LibGodot::clear_input_state();
+		LibGodot::clear_instance_state();
 		data->func_libgodot_destroy_godot_instance(_instance->_owner);
 		_instance = nullptr;
 		godot::GDExtensionBinding::deinit();
@@ -758,7 +758,11 @@ void GodotModule::iterate(std::optional<uint64_t> frameGeneration) {
 		instance = _instance;
 	}
 	if (instance && instance->is_started()) {
+		const jlong token = LibGodot::beginMainFrame();
 		instance->iteration();
+		if (token) {
+			LibGodot::finishMainFrame(token);
+		}
 		updateState();
 	}
 }

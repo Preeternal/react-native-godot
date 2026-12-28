@@ -8,9 +8,34 @@ import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.ViewGroup
+import com.facebook.react.bridge.Arguments
+import com.facebook.react.bridge.ReactContext
+import com.facebook.react.uimanager.UIManagerHelper
+import com.facebook.react.uimanager.events.Event
+
+private class SurfaceReadyEvent(surfaceId: Int, tag: Int, private val requestId: Int) :
+  Event<SurfaceReadyEvent>(surfaceId, tag) {
+  override fun getEventName() = "topSurfaceReady"
+  override fun canCoalesce() = false
+  override fun getEventData() = Arguments.createMap().apply { putInt("requestId", requestId) }
+}
 
 class RTNGodotView(context: Context) : SurfaceView(context), SurfaceHolder.Callback2 {
   private var windowName = ""
+  private var firstChange = true
+  internal var frameRequest = 0
+    set(value) {
+      if (field == value) return
+      field = value
+      if (windowName.isEmpty()) RTNLibGodot.getInstance().requestFrame(this)
+    }
+
+  internal fun notifySurfaceReady() {
+    UIManagerHelper.getEventDispatcher(context as ReactContext)?.dispatchEvent(
+      SurfaceReadyEvent(UIManagerHelper.getSurfaceId(this), id, frameRequest),
+    )
+  }
+
   private var doubleTap = false
   private val gestureDetector = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
     override fun onDown(event: MotionEvent): Boolean = true
@@ -41,6 +66,7 @@ class RTNGodotView(context: Context) : SurfaceView(context), SurfaceHolder.Callb
   }
 
   override fun surfaceCreated(surfaceHolder: SurfaceHolder) {
+    firstChange = true
     Log.i(TAG, "surfaceCreated: $windowName ${surfaceHolder.surface}")
   }
 
@@ -51,12 +77,13 @@ class RTNGodotView(context: Context) : SurfaceView(context), SurfaceHolder.Callb
     height: Int,
   ) {
     Log.i(TAG, "surfaceChanged: $windowName ${surfaceHolder.surface} $format $width $height")
-    RTNLibGodot.getInstance().updateWindow(windowName, surfaceControl, surfaceHolder, format, width, height)
+    RTNLibGodot.getInstance().updateWindow(windowName, this, width, height, firstChange)
+    firstChange = false
   }
 
   override fun surfaceDestroyed(surfaceHolder: SurfaceHolder) {
     Log.i(TAG, "surfaceRemoved: $windowName ${surfaceHolder.surface}")
-    RTNLibGodot.getInstance().removeWindow(windowName)
+    RTNLibGodot.getInstance().removeWindow(windowName, this)
   }
 
   @SuppressLint("ClickableViewAccessibility")
