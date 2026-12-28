@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Check that Godot accepted a named window's native surface before forwarding
+  Android input or attaching its iOS layer. A failed replacement can be retried.
+
 - [Select microphone capture per platform](README.md#select-microphone-capture-per-platform)
   with `reactNativeGodot.platforms.android.microphone` or
   `reactNativeGodot.platforms.ios.microphone`. Both inherit the global

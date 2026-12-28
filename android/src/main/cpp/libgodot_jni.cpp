@@ -200,16 +200,14 @@ static void applyWindowUpdate(const std::string &p_window_name, const std::share
 		godot::Window *newWindow = godot::Object::cast_to<godot::Window>(node);
 
 		if (newWindow) {
-			bool change_surface = true;
-			godot::Ref<godot::RenderingNativeSurfaceAndroid> ns = newWindow->get_native_surface();
-			if (ns.is_valid()) {
-				ANativeWindow *current_window = (ANativeWindow *)ns->get_window();
-				if (current_window == p_window_surface) {
-					change_surface = false;
-				}
-			}
-
-			if (change_surface) {
+			// A failed detach can leave the old surface and its ID in the engine.
+			const auto drawableWindowId = [newWindow, dse, p_window_surface]() -> int32_t {
+				godot::Ref<godot::RenderingNativeSurfaceAndroid> ns = newWindow->get_native_surface();
+				const int32_t id = newWindow->get_window_id();
+				return ns.is_valid() && ns->get_window() == (uint64_t)p_window_surface && id >= 0 && dse->window_can_draw(id) ? id : -1;
+			};
+			windowId = drawableWindowId();
+			if (windowId < 0) {
 				LOGI("Changing surface");
 				godot::Ref<godot::RenderingNativeSurfaceAndroid> androidSurface = godot::RenderingNativeSurfaceAndroid::create(
 						(uint64_t)p_window_surface, p_width, p_height);
@@ -219,16 +217,16 @@ static void applyWindowUpdate(const std::string &p_window_name, const std::share
 
 				newWindow->set_visible(true);
 				newWindow->set_native_surface(androidSurface);
+				windowId = drawableWindowId();
 			}
-
-			windowId = newWindow->get_window_id();
 		}
 	}
 	if (windowId >= 0) {
 		LOGI("Resizing Window: %d %d %d", windowId, p_width, p_height);
 		dse->resize_window(godot::Vector2i(p_width, p_height), windowId);
 		std::lock_guard<std::mutex> lock(windowMapMutex);
-		state->id = windowId;
+		// Keep the borrowed window alive even if another request arrived during attach.
+		state->id = p_window_name.empty() || state->surface == surface ? windowId : -1;
 		state->attachedSurface = surface;
 	}
 }
@@ -269,6 +267,9 @@ void LibGodot::updateWindowNative(JNIEnv *env, jstring p_name, jobject p_surface
 		state = entry;
 		if (!state->active || state->surface.get() != surface.get()) {
 			++state->attachmentGeneration;
+			if (!windowName.empty()) {
+				state->id = -1;
+			}
 		}
 		state->surface = std::move(surface);
 		state->active = true;

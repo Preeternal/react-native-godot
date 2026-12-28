@@ -312,6 +312,12 @@ static __weak UIView *_currentView = nil;
 				layer = (__bridge CALayer *)(void *)surface->get_layer();
 			}
 			window->set_visible(true);
+			auto *dse = godot::DisplayServerEmbedded::get_singleton();
+			const int32_t displayId = window->get_window_id();
+			godot::Ref<godot::RenderingNativeSurfaceApple> accepted = window->get_native_surface();
+			if (!dse || displayId < 0 || !dse->window_can_draw(displayId) || accepted.is_null() || (__bridge CALayer *)(void *)accepted->get_layer() != layer) {
+				return;
+			}
 			__weak RTNGodotView *weakSelf = self;
 			godot::Callable exited = module->create_callable([=](const godot::Variant **, int, godot::Variant &, GDExtensionCallError &) {
 				dispatch_async(dispatch_get_main_queue(), ^{
