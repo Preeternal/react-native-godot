@@ -29,8 +29,9 @@ and IDE setup, follow [the example README](example/README.md).
 
 Both iOS CI jobs build the ARM64 Simulator target. The installed LibGodot engine
 does not include an x86_64 Simulator slice, so a generic universal Simulator
-build is unsupported. `scripts/ci/verify-ios-simulator.py` checks both framework
-manifests and binary architectures before native builds. Keep the example's
+build is unsupported. `scripts/ci/verify-ios-simulator.py` checks the framework
+manifests, binary architectures and engine exports against the C++ header
+version before native builds. Keep the example's
 `build:ios` architecture and the SwiftPM job's `ARCHS` setting consistent.
 
 ```sh
@@ -173,6 +174,14 @@ Use `./build_prebuilt_dev.sh` for development libraries. Check LibGodot's
 build instructions and the selected script's platform targets before starting
 a build. Archives are produced under `build/prebuilt/release` or
 `build/prebuilt/dev`.
+
+Use the overrides below only for builds compatible with the pinned SDK.
+For a different engine version, use an isolated checkout with matching
+bindings, archive metadata and host code. A 4.7.2 host passes five arguments
+to `libgodot_create_godot_instance`. In 4.8 the same name accepts three,
+and the five-argument call requires `libgodot_create_godot_instance_with_logger`.
+Run `python3 scripts/ci/verify-ios-simulator.py --arch arm64` after installing
+the pair and before launching the example.
 
 From the React Native Godot repository root, point the downloader at the
 archives. Replace `/path/to/libgodot` with your checkout:

@@ -34,6 +34,7 @@
 #include <godot_cpp/classes/gd_extension_manager.hpp>
 #include <godot_cpp/classes/rendering_native_surface.hpp>
 #include <godot_cpp/classes/rendering_native_surface_apple.hpp>
+#include <godot_cpp/core/version.hpp>
 #include <godot_cpp/godot.hpp>
 
 #include <dlfcn.h>
@@ -309,10 +310,16 @@ godot::GodotInstance *GodotModule::get_or_create_instance_on_godot_thread(std::v
 		NSLog(@"Unable to open libgodot.framework: %s", dlerror());
 		return nullptr;
 	}
-	auto create = reinterpret_cast<RNLibGodotCreateFunction>(dlsym(handle, "libgodot_create_godot_instance"));
+	// The former five-argument name has only three arguments in 4.8.
+	// Choose the ABI at compile time. Never fall back when a 4.8 symbol is missing.
+	auto create = reinterpret_cast<RNLibGodotCreateFunction>(dlsym(handle, "libgodot_create_godot_instance_with_logger"));
+#if GODOT_VERSION_MAJOR == 4 && GODOT_VERSION_MINOR == 7 && GODOT_VERSION_PATCH == 2
+	// Only the pinned 4.7.2 SDK uses the original five-argument entry point.
+	create = create ? nullptr : reinterpret_cast<RNLibGodotCreateFunction>(dlsym(handle, "libgodot_create_godot_instance"));
+#endif
 	auto destroy = reinterpret_cast<RNLibGodotDestroyFunction>(dlsym(handle, "libgodot_destroy_godot_instance"));
 	if (!create || !destroy) {
-		NSLog(@"LibGodot requires both create and destroy symbols");
+		NSLog(@"Incompatible LibGodot SDK for %d.%d bindings: expected matching create with logger and destroy exports", GODOT_VERSION_MAJOR, GODOT_VERSION_MINOR);
 		dlclose(handle);
 		return nullptr;
 	}

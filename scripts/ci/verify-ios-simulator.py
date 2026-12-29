@@ -1,11 +1,28 @@
 #!/usr/bin/env python3
-"""Check that installed XCFrameworks contain the requested Simulator binaries."""
+"""Check the installed Simulator slices and the LibGodot create ABI."""
 
 import argparse
 import json
 from pathlib import Path
 import plistlib
+import re
 import subprocess
+
+
+def verify_create_abi(engine, headers, architectures):
+    version = (headers / "godot_cpp/core/version.hpp").read_text()
+    parts = dict(re.findall(r"^#define GODOT_VERSION_(MAJOR|MINOR|PATCH) (\d+)$",
+                            version, re.MULTILINE))
+    legacy = (parts["MAJOR"], parts["MINOR"], parts["PATCH"]) == ("4", "7", "2")
+    create = "_libgodot_create_godot_instance"
+    logger = create + "_with_logger"
+    required = {create if legacy else logger, "_libgodot_destroy_godot_instance"}
+    for arch in architectures:
+        exports = subprocess.check_output(
+            ["xcrun", "nm", "-arch", arch, "-gUj", str(engine)], text=True).split()
+        # In 4.8 the original name still exists, but takes only three arguments.
+        if not required.issubset(exports) or (legacy and logger in exports):
+            raise ValueError(f"{arch}: incompatible LibGodot create/destroy ABI for {headers}")
 
 
 def verify(root, architectures):
@@ -34,6 +51,11 @@ def verify(root, architectures):
             ["xcrun", "lipo", "-archs", str(binary)], text=True).split()
         if not set(selected["SupportedArchitectures"]).issubset(actual):
             raise ValueError(f"{name}: Info.plist architectures differ from binary {actual}")
+        if name == "libgodot":
+            engine = binary
+        else:
+            headers = library.parent / selected["HeadersPath"]
+            verify_create_abi(engine, headers, architectures)
         print(f"{name}: {selected['LibraryIdentifier']} {architectures} PASS")
 
 

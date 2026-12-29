@@ -33,18 +33,40 @@ class SimulatorTests(unittest.TestCase):
             self.plists[name] = framework / "Info.plist"
             self.write_slice(name)
         (self.root / "package.json").write_text(json.dumps(dict(prebuiltFiles=entries)))
+        self.exports = "_libgodot_create_godot_instance\n_libgodot_destroy_godot_instance"
+        self.version = (self.plists["libgodot-cpp"].parent / "ios-arm64-simulator"
+                        / "Headers/godot_cpp/core/version.hpp")
+        self.version.parent.mkdir(parents=True)
+        self.write_version(7, 2)
+
+    def write_version(self, minor, patch_version):
+        self.version.write_text(f"#define GODOT_VERSION_MAJOR 4\n#define GODOT_VERSION_MINOR {minor}\n"
+                                f"#define GODOT_VERSION_PATCH {patch_version}\n")
 
     def write_slice(self, name, platform="ios", variant="simulator", architectures=None):
         entry = dict(LibraryIdentifier="ios-arm64-simulator",
-                     LibraryPath=name + ".framework", SupportedPlatform=platform,
+                     LibraryPath=name + ".framework", HeadersPath="Headers", SupportedPlatform=platform,
                      SupportedPlatformVariant=variant,
                      SupportedArchitectures=architectures or ["arm64"])
         self.plists[name].write_bytes(plistlib.dumps(dict(AvailableLibraries=[entry])))
 
     def verify(self, architectures, binary_architectures="arm64"):
-        with patch.object(MODULE.subprocess, "check_output", return_value=binary_architectures), \
+        def output(command, text):
+            return self.exports if command[1] == "nm" else binary_architectures
+
+        with patch.object(MODULE.subprocess, "check_output", side_effect=output), \
                 contextlib.redirect_stdout(io.StringIO()):
             MODULE.verify(self.root, architectures)
+
+    def test_create_abi_must_match_bindings(self):
+        self.write_version(8, 0)
+        with self.assertRaisesRegex(ValueError, "create/destroy ABI"):
+            self.verify(["arm64"])
+        self.exports += "\n_libgodot_create_godot_instance_with_logger"
+        self.verify(["arm64"])
+        self.write_version(7, 2)
+        with self.assertRaisesRegex(ValueError, "create/destroy ABI"):
+            self.verify(["arm64"])
 
     def test_arm64_packages(self):
         self.write_slice("libgodot-cpp", architectures=["arm64", "x86_64"])

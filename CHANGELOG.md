@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Select the iOS create entry point using the Godot C++ headers. The pinned
+  4.7.2 SDK keeps its original entry point. With 4.8, the bridge requires
+  `libgodot_create_godot_instance_with_logger`. Keep the engine and bindings
+  together when testing local builds.
+- Forward iOS touch and drag events through Godot Input for the attached
+  window, including release outside the view and cancellation on detach.
+
 - [Android main window](README.md#android-main-window) waits for a draw
   before revealing a reattached layer. Use `androidFrameRequest` and
   `onSurfaceReady` to coordinate scene changes. Rebuild the native host

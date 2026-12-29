@@ -31,6 +31,9 @@
 #include <godot_cpp/classes/display_server_embedded.hpp>
 #include <godot_cpp/classes/engine.hpp>
 #include <godot_cpp/classes/godot_instance.hpp>
+#include <godot_cpp/classes/input.hpp>
+#include <godot_cpp/classes/input_event_screen_drag.hpp>
+#include <godot_cpp/classes/input_event_screen_touch.hpp>
 #include <godot_cpp/classes/main_loop.hpp>
 #include <godot_cpp/classes/rendering_native_surface.hpp>
 #include <godot_cpp/classes/rendering_native_surface_apple.hpp>
@@ -56,6 +59,28 @@ static const int MAX_TOUCH_COUNT = 32;
 static NSHashTable<UIView *> *_views = [NSHashTable weakObjectsHashTable];
 static __weak UIView *_currentView = nil;
 
+// Resolve the captured Window on the Godot thread before routing input or resize.
+static int32_t drawableWindowId(uint64_t objectId) {
+	auto *window = godot::Object::cast_to<godot::Window>(godot::UtilityFunctions::instance_from_id(objectId));
+	auto *server = godot::DisplayServerEmbedded::get_singleton();
+	// An embedded child reports its parent's ID. The 4.7.2 server cannot
+	// look up attached instance IDs for native subwindows.
+	const int32_t id = window && !window->is_embedded() ? window->get_window_id() : -1;
+	return server && id >= 0 && server->window_can_draw(id) ? id : -1;
+}
+
+static void sendTouch(int32_t windowId, int index, godot::Vector2 position, bool pressed, bool doubleTap, bool canceled) {
+	godot::Ref<godot::InputEventScreenTouch> event;
+	event.instantiate();
+	event->set_window_id(windowId);
+	event->set_index(index);
+	event->set_position(position);
+	event->set_pressed(pressed);
+	event->set_double_tap(doubleTap);
+	event->set_canceled(canceled);
+	godot::Input::get_singleton()->parse_input_event(event);
+}
+
 @interface RTNGodotView () <RCTRTNGodotViewViewProtocol>
 - (void)invalidateAttachment;
 - (bool)ownsRenderingLayer;
@@ -68,7 +93,7 @@ static __weak UIView *_currentView = nil;
 	uint64_t _windowId;
 	uint64_t _engineGeneration;
 	double _contentScaleFactor;
-	std::vector<UITouch *> _touches;
+	UITouch *_touches[MAX_TOUCH_COUNT];
 	bool _propsUpdated;
 	bool _instanceCallbackRegistered;
 	bool _isMounted;
@@ -157,10 +182,6 @@ static __weak UIView *_currentView = nil;
 	_windowId = 0;
 	_engineGeneration = 0;
 	_contentScaleFactor = 1.0;
-	_touches.reserve(MAX_TOUCH_COUNT);
-	for (int i = 0; i < MAX_TOUCH_COUNT; ++i) {
-		_touches.push_back(nil);
-	}
 	_propsUpdated = false;
 	_instanceCallbackRegistered = false;
 	_windowName = @"";
@@ -228,11 +249,10 @@ static __weak UIView *_currentView = nil;
 		return;
 	}
 	GodotModule::get_singleton()->runWithInstance(_engineGeneration, [windowId, ids]() {
-		godot::Window *window = godot::Object::cast_to<godot::Window>(godot::UtilityFunctions::instance_from_id(windowId));
-		auto *dse = godot::DisplayServerEmbedded::get_singleton();
-		if (window && dse) {
+		const int32_t displayId = drawableWindowId(windowId);
+		if (displayId >= 0) {
 			for (int id : ids) {
-				dse->touches_canceled(id, window->get_window_id());
+				sendTouch(displayId, id, {}, false, false, true);
 			}
 		}
 	});
@@ -312,10 +332,8 @@ static __weak UIView *_currentView = nil;
 				layer = (__bridge CALayer *)(void *)surface->get_layer();
 			}
 			window->set_visible(true);
-			auto *dse = godot::DisplayServerEmbedded::get_singleton();
-			const int32_t displayId = window->get_window_id();
 			godot::Ref<godot::RenderingNativeSurfaceApple> accepted = window->get_native_surface();
-			if (!dse || displayId < 0 || !dse->window_can_draw(displayId) || accepted.is_null() || (__bridge CALayer *)(void *)accepted->get_layer() != layer) {
+			if (drawableWindowId(windowId) < 0 || accepted.is_null() || (__bridge CALayer *)(void *)accepted->get_layer() != layer) {
 				return;
 			}
 			__weak RTNGodotView *weakSelf = self;
@@ -419,226 +437,113 @@ static __weak UIView *_currentView = nil;
 		if (self->_attachmentGeneration.load() != attachmentGeneration || self->_resizeGeneration.load() != resizeGeneration) {
 			return;
 		}
-		godot::DisplayServerEmbedded *dse = godot::DisplayServerEmbedded::get_singleton();
-		if (dse && godot::UtilityFunctions::is_instance_id_valid(windowId)) {
-			godot::Object *obj = godot::UtilityFunctions::instance_from_id(windowId);
-			godot::Window *window = godot::Object::cast_to<godot::Window>(obj);
-			if (window) {
-				dse->resize_window(pixelSize, window->get_window_id());
-				// Submit a frame at the new size before exposing the layer. This
-				// orders CPU work; it is not a GPU presentation-completion signal.
-				GodotModule::get_singleton()->iterate();
-				dispatch_async(dispatch_get_main_queue(), ^{
-					if (![self ownsRenderingLayer] ||
-							self->_attachmentGeneration.load() != attachmentGeneration ||
-							self->_resizeGeneration.load() != resizeGeneration ||
-							self->_windowId != windowId ||
-							self->_renderingLayer != renderingLayer) {
-						return;
-					}
-
-					[CATransaction begin];
-					[CATransaction setDisableActions:YES];
-					renderingLayer.hidden = NO;
-					[CATransaction commit];
-
-					if (self->_eventEmitter) {
-						static_cast<const RTNGodotViewEventEmitter &>(*self->_eventEmitter).onSurfaceReady({});
-					}
-				});
-			}
+		const int32_t displayId = drawableWindowId(windowId);
+		if (displayId < 0) {
+			return;
 		}
+		godot::DisplayServerEmbedded::get_singleton()->resize_window(pixelSize, displayId);
+		// Submit a frame at the new size before exposing the layer. This
+		// orders CPU work; it is not a GPU presentation-completion signal.
+		GodotModule::get_singleton()->iterate();
+		dispatch_async(dispatch_get_main_queue(), ^{
+			if (![self ownsRenderingLayer] ||
+					self->_attachmentGeneration.load() != attachmentGeneration ||
+					self->_resizeGeneration.load() != resizeGeneration ||
+					self->_windowId != windowId ||
+					self->_renderingLayer != renderingLayer) {
+				return;
+			}
+
+			[CATransaction begin];
+			[CATransaction setDisableActions:YES];
+			renderingLayer.hidden = NO;
+			[CATransaction commit];
+
+			if (self->_eventEmitter) {
+				static_cast<const RTNGodotViewEventEmitter &>(*self->_eventEmitter).onSurfaceReady({});
+			}
+		});
 	});
 }
 
-- (int)getTouchId:(UITouch *)touch {
-	int first = -1;
-	for (int i = 0; i < MAX_TOUCH_COUNT; ++i) {
-		if (first == -1 && (i >= _touches.size() || _touches[i] == nil)) {
-			first = i;
-			continue;
-		}
-		if (_touches[i] == touch) {
-			return i;
-		}
-	}
-
-	if (first != -1) {
-		_touches[first] = touch;
-		return first;
-	}
-
-	return -1;
-}
-
-- (void)removeTouchId:(int)touchId {
-	_touches[touchId] = nil;
-}
-
-- (void)touchesBegan:(NSSet<UITouch *> *)touches
-		   withEvent:(UIEvent *)event {
+- (void)forwardTouches:(NSSet<UITouch *> *)touches phase:(UITouchPhase)phase {
 	if (![self ownsRenderingLayer]) {
 		return;
 	}
 	const uint64_t windowId = _windowId;
-	const uint64_t engineGeneration = _engineGeneration;
 	const uint64_t attachmentGeneration = _attachmentGeneration.load();
-
+	const CGRect frame = _renderingLayer.frame;
+	const double scale = _contentScaleFactor;
 	for (UITouch *touch in touches) {
-		int touchId = [self getTouchId:touch];
-		if (touchId == -1) {
+		const CGPoint point = [touch locationInView:self];
+		const bool began = phase == UITouchPhaseBegan;
+		if (began && !CGRectContainsPoint(frame, point)) {
 			continue;
 		}
-		CGPoint location = [touch locationInView:self];
-		if (!CGRectContainsPoint(_renderingLayer.frame, location)) {
+		// Never assign a new index to a trailing move/end after a host change.
+		int index = 0;
+		UITouch *target = began ? nil : touch;
+		while (index < MAX_TOUCH_COUNT && _touches[index] != target) {
+			++index;
+		}
+		if (index == MAX_TOUCH_COUNT) {
 			continue;
 		}
-		location.x -= _renderingLayer.frame.origin.x;
-		location.y -= _renderingLayer.frame.origin.y;
-		NSUInteger tapCount = touch.tapCount;
-		double contentScaleFactor = _contentScaleFactor;
-		GodotModule::get_singleton()->runWithInstance(engineGeneration, [=]() {
-			if (self->_attachmentGeneration.load() != attachmentGeneration) {
+		const bool finished = phase == UITouchPhaseEnded || phase == UITouchPhaseCancelled;
+		_touches[index] = finished ? nil : touch;
+		const godot::Vector2 position((point.x - frame.origin.x) * scale, (point.y - frame.origin.y) * scale);
+		const bool doubleTap = began && touch.tapCount > 1;
+		godot::Vector2 relative, tilt;
+		float pressure = 0;
+		if (phase == UITouchPhaseMoved) {
+			const CGPoint previous = [touch previousLocationInView:self];
+			relative = godot::Vector2((point.x - previous.x) * scale, (point.y - previous.y) * scale);
+			const CGVector azimuth = [touch azimuthUnitVectorInView:self];
+			tilt = godot::Vector2(azimuth.dx, azimuth.dy) * std::cos(touch.altitudeAngle);
+			pressure = touch.maximumPossibleForce > 0 ? touch.force / touch.maximumPossibleForce : 0;
+		}
+		GodotModule::get_singleton()->runWithInstance(_engineGeneration, [=]() {
+			// A queued release must finish the old touch before a replacement host reuses its index.
+			const bool detached = self->_attachmentGeneration.load() != attachmentGeneration;
+			if (detached && !finished) {
 				return;
 			}
-			auto *dse = godot::DisplayServerEmbedded::get_singleton();
-			if (dse && godot::UtilityFunctions::is_instance_id_valid(windowId)) {
-				godot::Object *obj = godot::UtilityFunctions::instance_from_id(windowId);
-				godot::Window *window = godot::Object::cast_to<godot::Window>(obj);
-				if (!window) {
-					return;
-				}
-				dse->touch_press(touchId, location.x * contentScaleFactor, location.y * contentScaleFactor, true, tapCount > 1, window->get_window_id());
+			const int32_t displayId = drawableWindowId(windowId);
+			if (displayId < 0) {
+				return;
 			}
+			if (phase != UITouchPhaseMoved) {
+				sendTouch(displayId, index, position, began, doubleTap, detached || phase == UITouchPhaseCancelled);
+				return;
+			}
+			godot::Ref<godot::InputEventScreenDrag> drag;
+			drag.instantiate();
+			drag->set_window_id(displayId);
+			drag->set_index(index);
+			drag->set_position(position);
+			drag->set_relative(relative);
+			drag->set_screen_relative(relative);
+			drag->set_pressure(pressure);
+			drag->set_tilt(tilt);
+			godot::Input::get_singleton()->parse_input_event(drag);
 		});
 	}
 }
 
-- (void)touchesMoved:(NSSet<UITouch *> *)touches
-		   withEvent:(UIEvent *)event {
-	if (![self ownsRenderingLayer]) {
-		return;
-	}
-	const uint64_t windowId = _windowId;
-	const uint64_t engineGeneration = _engineGeneration;
-	const uint64_t attachmentGeneration = _attachmentGeneration.load();
-
-	for (UITouch *touch in touches) {
-		int touchId = [self getTouchId:touch];
-		if (touchId == -1) {
-			continue;
-		}
-		CGPoint location = [touch locationInView:self];
-		if (!CGRectContainsPoint(_renderingLayer.frame, location)) {
-			continue;
-		}
-		location.x -= _renderingLayer.frame.origin.x;
-		location.y -= _renderingLayer.frame.origin.y;
-		CGPoint prevLocation = [touch previousLocationInView:self];
-		if (!CGRectContainsPoint(_renderingLayer.frame, prevLocation)) {
-			continue;
-		}
-		prevLocation.x -= _renderingLayer.frame.origin.x;
-		prevLocation.y -= _renderingLayer.frame.origin.y;
-		CGFloat alt = touch.altitudeAngle;
-		CGVector azim = [touch azimuthUnitVectorInView:self];
-		CGFloat force = touch.force;
-		CGFloat maximumPossibleForce = touch.maximumPossibleForce;
-		double contentScaleFactor = _contentScaleFactor;
-		GodotModule::get_singleton()->runWithInstance(engineGeneration, [=]() {
-			if (self->_attachmentGeneration.load() != attachmentGeneration) {
-				return;
-			}
-			auto *dse = godot::DisplayServerEmbedded::get_singleton();
-			if (dse && godot::UtilityFunctions::is_instance_id_valid(windowId)) {
-				godot::Object *obj = godot::UtilityFunctions::instance_from_id(windowId);
-				godot::Window *window = godot::Object::cast_to<godot::Window>(obj);
-				if (!window) {
-					return;
-				}
-				dse->touch_drag(
-						touchId,
-						prevLocation.x * contentScaleFactor,
-						prevLocation.y * contentScaleFactor,
-						location.x * contentScaleFactor,
-						location.y * contentScaleFactor,
-						force / maximumPossibleForce,
-						godot::Vector2(azim.dx * cos(alt), azim.dy * cos(alt)),
-						window->get_window_id());
-			}
-		});
-	}
+- (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+	[self forwardTouches:touches phase:UITouchPhaseBegan];
 }
 
-- (void)touchesEnded:(NSSet<UITouch *> *)touches
-		   withEvent:(UIEvent *)event {
-	if (![self ownsRenderingLayer]) {
-		return;
-	}
-	const uint64_t windowId = _windowId;
-	const uint64_t engineGeneration = _engineGeneration;
-	const uint64_t attachmentGeneration = _attachmentGeneration.load();
-
-	for (UITouch *touch in touches) {
-		int touchId = [self getTouchId:touch];
-		if (touchId == -1) {
-			continue;
-		}
-		[self removeTouchId:touchId];
-		CGPoint location = [touch locationInView:self];
-		if (!CGRectContainsPoint(_renderingLayer.frame, location)) {
-			continue;
-		}
-		location.x -= _renderingLayer.frame.origin.x;
-		location.y -= _renderingLayer.frame.origin.y;
-		double contentScaleFactor = _contentScaleFactor;
-		GodotModule::get_singleton()->runWithInstance(engineGeneration, [=]() {
-			if (self->_attachmentGeneration.load() != attachmentGeneration) {
-				return;
-			}
-			auto *dse = godot::DisplayServerEmbedded::get_singleton();
-			if (dse && godot::UtilityFunctions::is_instance_id_valid(windowId)) {
-				godot::Object *obj = godot::UtilityFunctions::instance_from_id(windowId);
-				godot::Window *window = godot::Object::cast_to<godot::Window>(obj);
-				if (!window) {
-					return;
-				}
-				dse->touch_press(touchId, location.x * contentScaleFactor, location.y * contentScaleFactor, false, false, window->get_window_id());
-			}
-		});
-	}
+- (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+	[self forwardTouches:touches phase:UITouchPhaseMoved];
 }
 
-- (void)touchesCancelled:(NSSet<UITouch *> *)touches
-			   withEvent:(UIEvent *)event {
-	if (![self ownsRenderingLayer]) {
-		return;
-	}
-	const uint64_t windowId = _windowId;
-	const uint64_t engineGeneration = _engineGeneration;
-	const uint64_t attachmentGeneration = _attachmentGeneration.load();
+- (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+	[self forwardTouches:touches phase:UITouchPhaseEnded];
+}
 
-	for (UITouch *touch in touches) {
-		int touchId = [self getTouchId:touch];
-		if (touchId == -1) {
-			continue;
-		}
-		[self removeTouchId:touchId];
-		GodotModule::get_singleton()->runWithInstance(engineGeneration, [=]() {
-			if (self->_attachmentGeneration.load() != attachmentGeneration) {
-				return;
-			}
-			auto *dse = godot::DisplayServerEmbedded::get_singleton();
-			if (dse && godot::UtilityFunctions::is_instance_id_valid(windowId)) {
-				godot::Object *obj = godot::UtilityFunctions::instance_from_id(windowId);
-				godot::Window *window = godot::Object::cast_to<godot::Window>(obj);
-				if (!window) {
-					return;
-				}
-				dse->touches_canceled(touchId, window->get_window_id());
-			}
-		});
-	}
+- (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+	[self forwardTouches:touches phase:UITouchPhaseCancelled];
 }
 
 - (void)willMoveToSuperview:(UIView *)newSuperview {
