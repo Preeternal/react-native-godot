@@ -29,6 +29,38 @@ Initialization errors show an alert. A native process crash cannot be caught
 by this alert. Simulator results do not verify device Metal or predict its
 performance; benchmark and check visual differences on a physical device.
 
+## Sky shader restart check
+
+The first project includes [panorama.tscn](project/panorama.tscn), a small
+2:1 gradient sky and a mirror sphere with no lamps. Re-export **GodotTest**
+from source for the target platform and rebuild the example with that export.
+The default entry scene stays on the cube.
+
+For a local test in [App.tsx](src/App.tsx), add a third parameter
+`nearest = false` to `initGodot`. Just before its `runOnGodotThread` call,
+insert the following block.
+
+```ts
+if (name === 'GodotTest') {
+    args.push('--scene', 'res://panorama.tscn');
+    if (nearest) args.push('--sky-nearest');
+}
+```
+
+Keep **Start 1** for linear filtering. Add a temporary button that calls
+`initGodot('GodotTest', 'opengl3', true)` for nearest filtering. For Android
+Vulkan use **Start 1 Vulkan** and `initGodot('GodotTest', 'vulkan', true)`.
+Set up both buttons before the run so the process stays alive throughout.
+
+1. Start, wait for the blue sky and orange horizon reflected on the sphere,
+   then stop. Repeat three times in the same process with the same filter.
+2. Switch to nearest. Tap Stop during startup, then repeat three full cycles.
+   Check `[Panorama] filter=` and `[Main] renderer` against the selected options.
+3. To verify shader creation, trace `PanoramaSkyMaterial::_update_shader` at
+   `shader_create()` and `cleanup_shader()` at `free_rid()` in the engine.
+   Expect one creation per start and a cleared slot after each shutdown.
+   Restarting the app between cycles would hide a stale static cache.
+
 ## Android first frame
 
 1. Press **Start 1**. Alternate **A · Cube** and **B · Torus**. Each press
