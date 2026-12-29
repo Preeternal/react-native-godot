@@ -69,7 +69,10 @@ module.exports = function godotSpmAutolinkingPlugin(context) {
 
     fs.mkdirSync(manifestRoot, { recursive: true });
     const rootLink = path.join(manifestRoot, 'root');
-    fs.rmSync(rootLink, { force: true });
+    // Remove only the generated symlink, even if its target is missing.
+    if (fs.lstatSync(rootLink, { throwIfNoEntry: false })?.isSymbolicLink()) {
+        fs.unlinkSync(rootLink);
+    }
     fs.symlinkSync(packageRoot, rootLink, 'dir');
     fs.writeFileSync(path.join(manifestRoot, 'Package.swift'), manifest);
 
