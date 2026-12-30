@@ -29,9 +29,11 @@ and IDE setup, follow [the example README](example/README.md).
 
 Both iOS CI jobs build the ARM64 Simulator target. The installed LibGodot engine
 does not include an x86_64 Simulator slice, so a generic universal Simulator
-build is unsupported. `scripts/ci/verify-ios-simulator.py` checks the framework
-manifests, binary architectures and engine exports against the C++ header
-version before native builds. Keep the example's
+build is unsupported. `scripts/ci/verify-ios-simulator.py` reads the example's
+iOS microphone settings through the Node prebuilt resolver. It checks the selected
+framework manifests, architectures and engine exports against the C++ headers.
+For 4.8 it also checks that the iOS host source looks up the logger entry point.
+This is a static check of the local files. Keep the example's
 `build:ios` architecture and the SwiftPM job's `ARCHS` setting consistent.
 
 ```sh
@@ -180,8 +182,9 @@ For a different engine version, use an isolated checkout with matching
 bindings, archive metadata and host code. A 4.7.2 host passes five arguments
 to `libgodot_create_godot_instance`. In 4.8 the same name accepts three,
 and the five-argument call requires `libgodot_create_godot_instance_with_logger`.
-Run `python3 scripts/ci/verify-ios-simulator.py --arch arm64` after installing
-the pair and before launching the example.
+For another app, pass the same `--app-root <app-directory>` to the downloader
+and the check below. The directory must contain the app's `package.json`.
+Use `--root <library-directory>` on the check to inspect a separate library checkout.
 
 From the React Native Godot repository root, point the downloader at the
 archives. Replace `/path/to/libgodot` with your checkout:
@@ -193,7 +196,8 @@ export LIBGODOT_ANDROID_PATH=/path/to/libgodot/build/prebuilt/release/libgodot-a
 export LIBGODOT_CPP_ANDROID_PATH=/path/to/libgodot/build/prebuilt/release/godot-cpp-android.zip
 export SHASUM_CHECK=false
 export REPLACE_EXISTING=true
-yarn download-prebuilt
+yarn download-prebuilt --app-root example
+python3 scripts/ci/verify-ios-simulator.py --app-root example --arch arm64
 ```
 
 Use the corresponding `dev` directory for a development build.
@@ -208,7 +212,7 @@ unset LIBGODOT_ANDROID_PATH LIBGODOT_CPP_ANDROID_PATH
 unset SHASUM_CHECK REPLACE_EXISTING
 ```
 
-To restore pinned binaries, run `REPLACE_EXISTING=true yarn download-prebuilt`.
+To restore pinned binaries, run `REPLACE_EXISTING=true yarn download-prebuilt --app-root example`.
 SwiftPM binary targets use their own URLs and checksums in `Package.swift`;
 the downloader overrides apply to the CocoaPods and Android paths.
 
