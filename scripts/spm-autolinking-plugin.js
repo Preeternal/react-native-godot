@@ -1,6 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const { resolvePrebuiltConfig } = require('./prebuilt-config');
+const { localSetFile, resolvePrebuiltConfig } = require('./prebuilt-config');
 
 const packageRoot = path.resolve(__dirname, '..');
 
@@ -54,7 +54,9 @@ module.exports = function godotSpmAutolinkingPlugin(context) {
             new RegExp(
                 `\\.binaryTarget\\(\\s*name: "${target}",[\\s\\S]*?\\n    \\)`
             ),
-            `.binaryTarget(\n      name: "${target}",\n      url: "${entry.base_url}${entry.releaseTag || entry.version}/${entry.filename}",\n      checksum: "${entry.shasum}"\n    )`
+            entry.localPath
+                ? `.binaryTarget(name: "${target}", path: "root/${entry.destination_base_dir}/${name}/${entry.version}/${name}.xcframework")`
+                : `.binaryTarget(\n      name: "${target}",\n      url: "${entry.base_url}${entry.releaseTag || entry.version}/${entry.filename}",\n      checksum: "${entry.shasum}"\n    )`
         );
     }
 
@@ -97,6 +99,7 @@ module.exports = function godotSpmAutolinkingPlugin(context) {
             path.join(packageRoot, 'scripts', 'prebuilt-config.js'),
             path.join(packageRoot, 'scripts', 'graphics-profiles.js'),
             path.join(packageRoot, 'scripts', 'spm-autolinking-plugin.js'),
+            ...(selection.localSet ? [localSetFile] : []),
             ...(selection.appPackagePath ? [selection.appPackagePath] : []),
         ],
     };

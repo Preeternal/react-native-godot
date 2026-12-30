@@ -464,23 +464,7 @@ test('only the selected dual-driver archive enables Simulator ANGLE in Pods and 
 
 function fixtureProfile(target, audio, graphics = 'standard') {
     const ios = target === 'ios';
-    const suffix =
-        (graphics === 'standard' ? '' : '-gles-speed_trace') +
-        (ios ? '-sim-angle' : '') +
-        (audio ? '-with-recording' : '-no-record');
     return {
-        ...(ios
-            ? {
-                  archive: `libgodot${suffix}.xcframework.zip`,
-                  bindings: 'libgodot-cpp.xcframework.zip',
-                  slices: ['ios-arm64', 'ios-arm64-simulator'],
-                  xcframework: 'libgodot.xcframework',
-              }
-            : {
-                  archive: `libgodot-android${suffix}.zip`,
-                  bindings: 'godot-cpp-android.zip',
-                  abis: ['arm64-v8a', 'armeabi-v7a'],
-              }),
         id: `${target}-${graphics}-speed_trace${ios ? '-sim-angle' : ''}-${audio ? 'with-recording' : 'no-record'}`,
         graphics,
         lto: ios ? 'full' : 'none',
@@ -500,7 +484,10 @@ function fixtureProfile(target, audio, graphics = 'standard') {
 function releaseFixture(t) {
     const f = fixture(t);
     const checkout = path.join(f.directory, 'library');
+    const example = path.join(checkout, 'example');
     fs.mkdirSync(path.join(checkout, 'scripts'), { recursive: true });
+    fs.mkdirSync(path.join(example, 'android'), { recursive: true });
+    fs.copyFileSync(f.manifestPath, path.join(example, 'package.json'));
     for (const file of [
         'package.json',
         'Package.swift',
@@ -567,8 +554,169 @@ function releaseFixture(t) {
             ios: fixtureProfile('ios', false, 'gles'),
         },
     };
-    return { f, index, checkout, sdk, glesProfile };
+    return { f, index, checkout, example, sdk, glesProfile };
 }
+
+test('selects a verified local 4.8 set for the example only', (t) => {
+    const { f, index, checkout, example, sdk, glesProfile } = releaseFixture(t);
+    const save = () =>
+        fs.writeFileSync(path.join(sdk, 'release.json'), JSON.stringify(index));
+    const run = (...args) =>
+        spawnSync(process.execPath, ['scripts/download-prebuilt.js', ...args], {
+            cwd: checkout,
+            encoding: 'utf8',
+            env: { ...process.env, SHASUM_CHECK: 'false' },
+        });
+    const {
+        resolvePrebuiltConfig: select,
+        localSetFile,
+        setMicrophone: setExampleMicrophone,
+    } = require(path.join(checkout, 'scripts/prebuilt-config'));
+    const android = index.archives['libgodot-android-no-record.zip'];
+    const hash = android.sha256;
+    android.sha256 = '0'.repeat(64);
+    save();
+    const failed = run('--local-set', sdk);
+    assert.notEqual(failed.status, 0);
+    assert.match(failed.stderr, /Checksum mismatch/);
+    assert.equal(fs.existsSync(localSetFile), false);
+    android.sha256 = hash;
+    save();
+    const installed = run('--local-set', sdk);
+    assert.equal(installed.status, 0, installed.stderr);
+    assert.equal(select(f.app).localSet, undefined);
+    assert.deepEqual(
+        select(checkout).prebuiltFiles,
+        select(example).prebuiltFiles
+    );
+    const link = path.join(f.directory, 'linked-example');
+    fs.symlinkSync(example, link, 'dir');
+    assert.equal(select(link).simulatorAngle, true);
+    assert.equal(select().simulatorAngle, true);
+    const entries = select(
+        path.join(example, 'android'),
+        'android'
+    ).prebuiltFiles;
+    assert.equal(
+        entries.find((e) => e.name === 'libgodot-android').maven_version,
+        '4.8.0.test'
+    );
+    for (const e of select().prebuiltFiles) {
+        const target = path.join(
+            checkout,
+            e.destination_base_dir,
+            e.name,
+            e.version
+        );
+        assert.equal(
+            fs.readFileSync(path.join(target, 'content'), 'utf8'),
+            e.filename
+        );
+    }
+    const appFile = path.join(example, 'package.json');
+    const config = {
+        platforms: { android: { graphics: 'gles' }, ios: { graphics: 'gles' } },
+    };
+    const configure = () =>
+        fs.writeFileSync(
+            appFile,
+            JSON.stringify({ name: 'example', reactNativeGodot: config })
+        );
+    configure();
+    assert.throws(
+        () => select(example),
+        /android.graphics.*Available: standard/
+    );
+    index.variants.gles = glesProfile;
+    save();
+    const gles = run();
+    assert.equal(gles.status, 0, gles.stderr);
+    const selected = select(example);
+    assert.deepEqual(selected.graphics, { android: 'gles', ios: 'gles' });
+    assert.deepEqual(selected.iosDefines, [
+        'RN_GODOT_SIMULATOR_ANGLE',
+        'RN_GODOT_GLES_ONLY',
+    ]);
+    const before = fs.readFileSync(appFile, 'utf8');
+    const rejected = run(
+        '--app-root',
+        example,
+        '--platform',
+        'ios',
+        '--with-recording'
+    );
+    assert.notEqual(rejected.status, 0);
+    assert.match(
+        rejected.stderr,
+        /ios.graphics.*microphone=true.*Available: standard/
+    );
+    assert.equal(fs.readFileSync(appFile, 'utf8'), before);
+    for (const entry of selected.prebuiltFiles) {
+        const original = entries.find((e) => e.name === entry.name);
+        if (original && entry.name === 'libgodot-android') {
+            assert.notEqual(entry.version, original.version);
+            assert.equal(entry.maven_version, '4.8.0.test-gles-speed_trace');
+        }
+        const dir = path.join(
+            checkout,
+            entry.destination_base_dir,
+            entry.name,
+            entry.version
+        );
+        assert.equal(
+            fs.readFileSync(path.join(dir, 'content'), 'utf8'),
+            entry.filename
+        );
+    }
+    config.platforms.ios.graphics = 'standard';
+    configure();
+    setExampleMicrophone(example, true, 'ios');
+    assert.equal(select(example).graphics.android, 'gles');
+    assert.equal(select(example).microphones.ios, true);
+    config.platforms.android.graphics = 'standard';
+    configure();
+    const restore = run();
+    assert.equal(restore.status, 0, restore.stderr);
+    assert.match(restore.stdout, /Skipping this entry/);
+    assert.deepEqual(select(example, 'android').prebuiltFiles, entries);
+    setExampleMicrophone(example, true, 'ios');
+    const next = run();
+    assert.equal(next.status, 0, next.stderr);
+    const ios = select(example, 'ios').prebuiltFiles;
+    assert.match(
+        ios.find((e) => e.name === 'libgodot').localPath,
+        /with-recording/
+    );
+    assert.match(
+        ios.find((e) => e.name === 'libgodot-cpp').localPath,
+        /no-record/
+    );
+    const plugin = require(
+        path.join(checkout, 'scripts/spm-autolinking-plugin')
+    );
+    const result = plugin({ appRoot: example, outputDir: f.directory });
+    const swift = fs.readFileSync(
+        path.join(result.packageDependencies[0].path, 'Package.swift'),
+        'utf8'
+    );
+    assert.match(swift, /RN_GODOT_SIMULATOR_ANGLE/);
+    for (const e of ios) {
+        assert.ok(
+            swift.includes(
+                'root/ios/libs/' +
+                    e.name +
+                    '/' +
+                    e.version +
+                    '/' +
+                    e.name +
+                    '.xcframework'
+            )
+        );
+    }
+    index.version.version_minor = 7;
+    save();
+    assert.throws(() => select(example), /Expected a local LibGodot 4.8/);
+});
 
 test('the package schema follows the release and leaves npm keys alone', () => {
     const { packageSchema } = require('../prebuilt-schema');
@@ -611,6 +759,27 @@ test('4.8 release manifests select matching editor options, downloads and SwiftP
     const { packageSchema } = require('../prebuilt-schema');
     const { profilesFor } = require('../graphics-profiles');
     index.variants.gles = glesProfile;
+    for (const target of ['android', 'ios']) {
+        for (const recording of [false, true]) {
+            for (const profile of Object.values(
+                profilesFor(index, target, recording)
+            )) {
+                const row = Object.values(index.variants).find(
+                    (v) => v.mobile_profiles[target].id === profile.id
+                );
+                Object.assign(row.mobile_profiles[target], {
+                    archive: profile.filename,
+                    bindings: profile.bindings,
+                    ...(target === 'android'
+                        ? { abis: ['arm64-v8a', 'armeabi-v7a'] }
+                        : {
+                              slices: ['ios-arm64', 'ios-arm64-simulator'],
+                              xcframework: 'libgodot.xcframework',
+                          }),
+                });
+            }
+        }
+    }
     const rules = packageSchema(index).properties.reactNativeGodot.allOf;
     for (const [i, target] of ['android', 'ios'].entries()) {
         for (const recording of [false, true]) {
@@ -645,15 +814,6 @@ test('4.8 release manifests select matching editor options, downloads and SwiftP
     const { resolvePrebuiltConfig: select } = require(
         path.join(checkout, 'scripts/prebuilt-config')
     );
-    const before = fs.readFileSync(f.manifestPath, 'utf8');
-    const changeRecording = require(
-        path.join(checkout, 'scripts/prebuilt-config')
-    ).setMicrophone;
-    assert.throws(
-        () => changeRecording(f.app, true, 'ios'),
-        /ios.graphics.*Available: standard/
-    );
-    assert.equal(fs.readFileSync(f.manifestPath, 'utf8'), before);
     const selection = select(f.app);
     assert.deepEqual(selection.graphics, { android: 'standard', ios: 'gles' });
     assert.deepEqual(selection.microphones, { android: true, ios: false });

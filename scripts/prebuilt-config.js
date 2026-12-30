@@ -4,6 +4,9 @@ const path = require('node:path');
 const packageRoot = path.resolve(__dirname, '..');
 const library = require('../package.json');
 const { selectProfile, releasePrebuilt } = require('./graphics-profiles');
+const release = library.prebuiltRelease;
+const localSetFile = path.join(packageRoot, '.libgodot-set');
+const exampleRoot = path.join(packageRoot, 'example');
 const configKey = 'reactNativeGodot';
 const validPlatforms = new Set(['android', 'ios']);
 
@@ -78,13 +81,40 @@ function readPackageConfig(appRoot, pendingApp) {
     return { app, microphone, microphones, platforms };
 }
 
-function resolvePrebuiltConfig(appRoot, platform, pendingApp) {
+function resolvePrebuiltConfig(appRoot, platform, localSet, pendingApp) {
     if (platform != null) validatePlatform(platform);
+    const hasLocalSet = fs.existsSync(localSetFile);
+    // Yarn runs at the checkout root. Pods and Gradle pass the native app
+    // directory, possibly through a symlink such as /var -> /private/var.
+    if (
+        localSet ||
+        (hasLocalSet &&
+            (!appRoot ||
+                (fs.existsSync(appRoot) &&
+                    fs.realpathSync(appRoot) === packageRoot)))
+    ) {
+        appRoot = exampleRoot;
+    }
     const { app, microphone, microphones, platforms } = readPackageConfig(
         appRoot,
         pendingApp
     );
-    const index = library.prebuiltRelease;
+    if (
+        !localSet &&
+        hasLocalSet &&
+        app &&
+        path.dirname(fs.realpathSync(app.filename)) === exampleRoot
+    ) {
+        localSet = path.resolve(
+            packageRoot,
+            fs.readFileSync(localSetFile, 'utf8').trim()
+        );
+    }
+    const index = localSet
+        ? JSON.parse(
+              fs.readFileSync(path.join(localSet, 'release.json'), 'utf8')
+          )
+        : release;
     const profiles = {};
     for (const target of validPlatforms) {
         if (!platform || platform === target) {
@@ -104,7 +134,7 @@ function resolvePrebuiltConfig(appRoot, platform, pendingApp) {
         if (platform && target !== platform) continue;
         prebuiltFiles.push(
             index
-                ? releasePrebuilt(entry, index, profiles[target])
+                ? releasePrebuilt(entry, localSet, index, profiles[target])
                 : microphones[target]
                   ? { ...entry, ...with_recording }
                   : entry
@@ -118,7 +148,7 @@ function resolvePrebuiltConfig(appRoot, platform, pendingApp) {
                   entry.filename.includes('-sim-angle-')
           );
     return {
-        ...(index && { revisions: index.revisions }),
+        ...(index && { localSet, revisions: index.revisions }),
         graphics: Object.fromEntries(
             Object.entries(profiles).map(([name, profile]) => [
                 name,
@@ -167,7 +197,7 @@ function setMicrophone(appRoot, microphone, platform) {
     }
 
     // Reject an unavailable graphics/audio pair before rewriting the consumer's file.
-    resolvePrebuiltConfig(appRoot, undefined, app);
+    resolvePrebuiltConfig(appRoot, undefined, undefined, app);
     const indent = /\n([ \t]+)"/.exec(contents)?.[1] ?? '  ';
     fs.writeFileSync(
         appPackagePath,
@@ -179,7 +209,9 @@ function parseArguments(args) {
     const options = {};
     for (let index = 0; index < args.length; index++) {
         const arg = args[index];
-        if (arg === '--app-root' && args[index + 1])
+        if (arg === '--local-set' && args[index + 1])
+            options.localSet = path.resolve(args[++index]);
+        else if (arg === '--app-root' && args[index + 1])
             options.appRoot = args[++index];
         else if (arg === '--platform' && args[index + 1])
             options.platform = args[++index];
@@ -191,6 +223,7 @@ function parseArguments(args) {
 }
 
 module.exports = {
+    localSetFile,
     resolvePrebuiltConfig,
     setMicrophone,
     parseArguments,
@@ -200,7 +233,7 @@ if (require.main === module) {
     try {
         const options = parseArguments(process.argv.slice(2));
         process.stdout.write(
-            `${JSON.stringify(resolvePrebuiltConfig(options.appRoot, options.platform))}\n`
+            `${JSON.stringify(resolvePrebuiltConfig(options.appRoot, options.platform, options.localSet))}\n`
         );
     } catch (error) {
         process.stderr.write(`${error.message}\n`);

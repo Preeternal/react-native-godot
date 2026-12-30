@@ -1,3 +1,5 @@
+const path = require('node:path');
+
 // A device profile and a Simulator provider are independent choices.
 const drivers = {
     android: {
@@ -42,7 +44,9 @@ function profilesFor(index, target, microphone) {
         !index.variants ||
         !/^4\.8\.0\.[a-zA-Z0-9][\w.-]*$/.test(index.tag)
     )
-        throw new Error('Expected a LibGodot 4.8 mobile release manifest.');
+        throw new Error(
+            'Expected a local LibGodot 4.8 release set or matching published manifest.'
+        );
 
     const audio = microphone ? 'with-recording' : 'no-record';
     const options = {};
@@ -85,20 +89,28 @@ function profilesFor(index, target, microphone) {
         ) {
             throw new Error(`Invalid Maven version for ${id}`);
         }
+        // Early local v1 sets omit archive/bindings. Check explicit release metadata
+        // against the same naming rules before accepting a hash for this profile.
         const bindings =
             target === 'android'
                 ? 'godot-cpp-android.zip'
                 : 'libgodot-cpp.xcframework.zip';
-        if (profile.archive !== filename || profile.bindings !== bindings) {
+        const legacy =
+            profile.archive === undefined && profile.bindings === undefined;
+        if (
+            !legacy &&
+            (profile.archive !== filename || profile.bindings !== bindings)
+        ) {
             throw new Error(`Archive does not match LibGodot profile: ${id}`);
         }
         if (
-            target === 'android'
+            !legacy &&
+            (target === 'android'
                 ? !sameValues(profile.abis, ['arm64-v8a', 'armeabi-v7a'])
                 : !sameValues(profile.slices, [
                       'ios-arm64',
                       'ios-arm64-simulator',
-                  ]) || profile.xcframework !== 'libgodot.xcframework'
+                  ]) || profile.xcframework !== 'libgodot.xcframework')
         ) {
             throw new Error(`Incompatible LibGodot SDK layout for ${id}`);
         }
@@ -112,6 +124,7 @@ function profilesFor(index, target, microphone) {
             angle,
             engineArchive: archiveInfo(index, filename, audio),
             cppArchive: archiveInfo(index, bindings, 'no-record'),
+            legacy,
             maven: variant.maven_version,
         };
     }
@@ -129,17 +142,21 @@ function selectProfile(index, target, microphone, requested) {
     return options[key];
 }
 
-function releasePrebuilt(entry, index, profile) {
+function releasePrebuilt(entry, directory, index, profile) {
     const cpp = entry.name.includes('-cpp');
     const filename = cpp ? profile.bindings : profile.filename;
     const archive = cpp ? profile.cppArchive : profile.engineArchive;
     return {
         ...entry,
         filename,
+        ...(directory && { localPath: path.join(directory, archive.path) }),
         shasum: archive.sha256,
         releaseTag: index.tag,
         // Two profiles may have the same tag, and an RC can be rebuilt in place.
-        version: `${index.tag}-${cpp ? 'cpp' : profile.id}-${archive.sha256.slice(0, 16)}`,
+        version:
+            directory && profile.legacy
+                ? `local-4.8-${archive.sha256.slice(0, 16)}`
+                : `${index.tag}-${cpp ? 'cpp' : profile.id}-${archive.sha256.slice(0, 16)}`,
         ...(!cpp && { graphics: profile.graphics }),
         ...(entry.name === 'libgodot-android' && {
             maven_version: profile.maven,

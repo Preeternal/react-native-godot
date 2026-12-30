@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 
-// Install the app's selected engine and C++ bindings.
+// Install the app's selected engine and C++ bindings. In a development checkout,
+// --local-set <directory> selects a complete LibGodot 4.8 build for the example.
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 const { execFileSync, execFile } = require('child_process');
 const {
+    localSetFile,
     resolvePrebuiltConfig,
     setMicrophone,
     parseArguments,
@@ -127,6 +129,12 @@ function resolveRepoRelative(relativePath) {
  */
 (async () => {
     const options = parseArguments(process.argv.slice(2));
+    if (
+        options.localSet &&
+        (options.appRoot || options.microphone !== undefined)
+    ) {
+        throw new Error('Select the local SDK separately from app options.');
+    }
     if (options.platform != null && options.microphone === undefined) {
         throw new Error(
             '--platform requires --with-recording or --without-recording.'
@@ -135,7 +143,16 @@ function resolveRepoRelative(relativePath) {
     if (options.microphone !== undefined) {
         setMicrophone(options.appRoot, options.microphone, options.platform);
     }
-    const selection = resolvePrebuiltConfig(options.appRoot);
+    const selection = resolvePrebuiltConfig(
+        options.appRoot,
+        undefined,
+        options.localSet
+    );
+    if (selection.localSet) {
+        console.log(
+            `Local LibGodot: ${selection.localSet} (Godot ${selection.revisions.godot})`
+        );
+    }
     console.log(
         `LibGodot microphone: android=${selection.microphones.android ? 'enabled' : 'excluded'}, ` +
             `ios=${selection.microphones.ios ? 'enabled' : 'excluded'}`
@@ -163,22 +180,23 @@ function resolveRepoRelative(relativePath) {
             destination_base_dir,
             env,
             no_unpack,
+            localPath,
         } = entry;
 
         // Build URL – use the `filename` field for the actual archive name.
         const url = `${base_url}${entry.releaseTag || version}/${filename}`;
         console.log(`\nProcessing ${name} (version ${version})`);
-        console.log(`Source: ${url}`);
+        console.log(`Source: ${localPath || url}`);
         const need_unzip = no_unpack.toLowerCase() === 'false';
 
         // Resolve destination directories relative to the repository root.
         const destBaseFull = resolveRepoRelative(destination_base_dir);
         const extractDir = path.join(destBaseFull, name, version);
 
-        const localFilePath = process.env[env]?.trim();
+        const localFilePath = localPath || process.env[env]?.trim();
         if (!replaceExisting && isNonEmptyDirectory(extractDir)) {
             // An explicit override must match the selected release even on a cache hit.
-            if (entry.releaseTag && localFilePath)
+            if (entry.releaseTag && !localPath && localFilePath)
                 await verifyArchive(localFilePath, name, shasum);
             console.log(
                 `Target directory ${extractDir} already exists and is not empty. Skipping this entry.`
@@ -254,6 +272,13 @@ function resolveRepoRelative(relativePath) {
         }
     }
 
+    if (options.localSet) {
+        // Activate for subsequent Pods, Gradle and Yarn runs only after installation.
+        fs.writeFileSync(
+            localSetFile,
+            path.relative(path.dirname(localSetFile), options.localSet) + '\n'
+        );
+    }
     console.log('\nAll prebuilt files have been processed successfully.');
 })().catch((error) => {
     console.error(error.message);
