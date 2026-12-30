@@ -354,6 +354,22 @@ shows the window when attaching its surface.
 
 The [example app](example/README.md) demonstrates this with React Navigation.
 
+On iOS with Godot 4.8, a failed detach can leave a named window holding a
+stopped surface. Once the cause of the failure has cleared, request an update
+on the Godot thread to retry with the view still mounted.
+
+```ts
+await runOnGodotThread(() => {
+    'worklet';
+    RTNGodot.updateWindow('subwindow', true);
+});
+```
+
+The bridge leaves a working surface alone. Updating or remounting the view
+replaces a stopped surface. The worklet can finish before the replacement
+is ready. Wait for `onSurfaceReady` before resuming interaction. If detach
+fails again, the old surface stays blocked.
+
 ## Platform notes
 
 ### Choosing a renderer

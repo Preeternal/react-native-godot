@@ -18,6 +18,9 @@
 
 - Check that Godot accepted a named window's native surface before forwarding
   Android input or attaching its iOS layer. A failed replacement can be retried.
+  On iOS with Godot 4.8, [updateWindow or remounting the view](README.md#named-windows)
+  now replaces a stopped surface. Queued input and resizes stay bound to
+  the original display ID.
 
 - [Select microphone capture per platform](README.md#select-microphone-capture-per-platform)
   with `reactNativeGodot.platforms.android.microphone` or

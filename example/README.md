@@ -28,6 +28,21 @@ input until the torus has its own surface.
    must follow a press in the same scene for that index. A press still queued
    at detach must leave no trailing events.
 
+### Retrying a stopped surface on iOS
+
+With a Godot 4.8 test build, force a single detach failure for the torus
+window. Record its display ID, layer and `onSurfaceReady` count.
+
+1. Confirm the stopped ID rejects input and resizing. Request an
+   [update](../README.md#named-windows) without changing the React key.
+   The same Godot window should get a new layer and display ID. Drag the
+   torus and resize the view. The old ID must still reject events.
+2. Request another update at the same size. The layer and ID should stay
+   the same, with no extra readiness event.
+3. Force another detach failure. Change the React key to remount the view
+   and check recovery without an explicit update. Also try stopping the
+   engine while the surface is stopped and reopening the window after restart.
+
 ## Startup and renderers
 
 The native iOS bridge selects the renderer before creating the instance:

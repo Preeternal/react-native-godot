@@ -62,13 +62,13 @@ static NSHashTable<UIView *> *_views = [NSHashTable weakObjectsHashTable];
 static __weak UIView *_currentView = nil;
 
 // Resolve the captured Window on the Godot thread before routing input or resize.
-static int32_t drawableWindowId(uint64_t objectId) {
+static int32_t drawableWindowId(uint64_t objectId, int32_t expectedId = -1) {
 	auto *window = godot::Object::cast_to<godot::Window>(godot::UtilityFunctions::instance_from_id(objectId));
 	auto *server = godot::DisplayServerEmbedded::get_singleton();
 	// An embedded child reports its parent's ID. The 4.7.2 server cannot
 	// look up attached instance IDs for native subwindows.
 	const int32_t id = window && !window->is_embedded() ? window->get_window_id() : -1;
-	return server && id >= 0 && server->window_can_draw(id) ? id : -1;
+	return server && id >= 0 && (expectedId < 0 || id == expectedId) && server->window_can_draw(id) ? id : -1;
 }
 
 static void sendTouch(int32_t windowId, int index, godot::Vector2 position, bool pressed, bool doubleTap, bool canceled) {
@@ -93,6 +93,8 @@ static void sendTouch(int32_t windowId, int index, godot::Vector2 position, bool
 	NSString *_windowName;
 	CALayer *_renderingLayer;
 	uint64_t _windowId;
+	// Replacing a surface changes its display ID without changing the Window object.
+	int32_t _displayId;
 	uint64_t _engineGeneration;
 	double _contentScaleFactor;
 	UITouch *_touches[MAX_TOUCH_COUNT];
@@ -250,11 +252,12 @@ static void sendTouch(int32_t windowId, int index, godot::Vector2 position, bool
 	if (!forwarded || !windowId) {
 		return;
 	}
-	GodotModule::get_singleton()->runWithInstance(_engineGeneration, [windowId, forwarded]() {
+	const int32_t expectedId = _displayId;
+	GodotModule::get_singleton()->runWithInstance(_engineGeneration, [windowId, expectedId, forwarded]() {
 		if (forwarded->none()) {
 			return;
 		}
-		const int32_t displayId = drawableWindowId(windowId);
+		const int32_t displayId = drawableWindowId(windowId, expectedId);
 		if (displayId >= 0) {
 			for (int index = 0; index < MAX_TOUCH_COUNT; ++index) {
 				if (forwarded->test(index)) {
@@ -299,7 +302,24 @@ static void sendTouch(int32_t windowId, int index, godot::Vector2 position, bool
 	if (_engineGeneration && _engineGeneration != engineGeneration) {
 		[self removeFromGodotView:false unregister:false];
 	}
-	if (!engineGeneration || (_windowId && _engineGeneration == engineGeneration)) {
+	if (!engineGeneration || (_windowId && !_windowName.length)) {
+		return;
+	}
+	if (_windowId) {
+		// An explicit update can arrive while the stopped layer is still mounted.
+		const uint64_t windowId = _windowId;
+		const int32_t expectedId = _displayId;
+		const uint64_t attachmentGeneration = _attachmentGeneration.load();
+		module->runWithInstance(engineGeneration, [=]() {
+			if (self->_attachmentGeneration.load() != attachmentGeneration || drawableWindowId(windowId, expectedId) >= 0) {
+				return;
+			}
+			dispatch_async(dispatch_get_main_queue(), ^{
+				if (self->_attachmentGeneration.load() == attachmentGeneration && engineGeneration == module->get_instance_generation()) {
+					[self removeFromGodotView:true unregister:false];
+				}
+			});
+		});
 		return;
 	}
 	const uint64_t attachmentGeneration = ++_attachmentGeneration;
@@ -318,13 +338,17 @@ static void sendTouch(int32_t windowId, int index, godot::Vector2 position, bool
 			return;
 		}
 		const uint64_t windowId = window->get_instance_id();
+		int32_t displayId = 0;
 		const double scale = module->get_content_scale_factor();
 		CALayer *layer = nil;
 		if (windowName.empty()) {
 			layer = (__bridge CALayer *)module->get_main_rendering_layer();
 		} else {
 			godot::Ref<godot::RenderingNativeSurfaceApple> surface = window->get_native_surface();
-			if (surface.is_null()) {
+			// A failed detach retains the stopped surface. A different surface
+			// makes Godot retry detach. Preserve a hidden surface awaiting first show.
+			const bool pendingShow = !window->is_visible() && window->get_window_id() < 0;
+			if (surface.is_null() || (!pendingShow && drawableWindowId(windowId) < 0)) {
 				surface = godot::RenderingNativeSurfaceApple::create(0);
 				if (surface.is_null()) {
 					return;
@@ -340,7 +364,8 @@ static void sendTouch(int32_t windowId, int index, godot::Vector2 position, bool
 			}
 			window->set_visible(true);
 			godot::Ref<godot::RenderingNativeSurfaceApple> accepted = window->get_native_surface();
-			if (drawableWindowId(windowId) < 0 || accepted.is_null() || (__bridge CALayer *)(void *)accepted->get_layer() != layer) {
+			displayId = drawableWindowId(windowId);
+			if (displayId < 0 || accepted.is_null() || (__bridge CALayer *)(void *)accepted->get_layer() != layer) {
 				return;
 			}
 			__weak RTNGodotView *weakSelf = self;
@@ -365,6 +390,7 @@ static void sendTouch(int32_t windowId, int index, godot::Vector2 position, bool
 				return;
 			}
 			self->_windowId = windowId;
+			self->_displayId = displayId;
 			self->_engineGeneration = engineGeneration;
 			self->_contentScaleFactor = scale;
 			self->_renderingLayer = layer;
@@ -416,6 +442,7 @@ static void sendTouch(int32_t windowId, int index, godot::Vector2 position, bool
 	double contentScaleFactor = _contentScaleFactor;
 	CGRect renderingFrame = CGRectMake(0, 0, renderingSize.width, renderingSize.height);
 	uint64_t windowId = _windowId;
+	const int32_t expectedId = _displayId;
 	godot::Vector2i pixelSize(
 			godot::MAX(1, (int32_t)std::lround(renderingSize.width * contentScaleFactor)),
 			godot::MAX(1, (int32_t)std::lround(renderingSize.height * contentScaleFactor)));
@@ -444,7 +471,7 @@ static void sendTouch(int32_t windowId, int index, godot::Vector2 position, bool
 		if (self->_attachmentGeneration.load() != attachmentGeneration || self->_resizeGeneration.load() != resizeGeneration) {
 			return;
 		}
-		const int32_t displayId = drawableWindowId(windowId);
+		const int32_t displayId = drawableWindowId(windowId, expectedId);
 		if (displayId < 0) {
 			return;
 		}
@@ -478,6 +505,7 @@ static void sendTouch(int32_t windowId, int index, godot::Vector2 position, bool
 		return;
 	}
 	const uint64_t windowId = _windowId;
+	const int32_t expectedId = _displayId;
 	const uint64_t attachmentGeneration = _attachmentGeneration.load();
 	const CGRect frame = _renderingLayer.frame;
 	const double scale = _contentScaleFactor;
@@ -518,7 +546,7 @@ static void sendTouch(int32_t windowId, int index, godot::Vector2 position, bool
 			if (self->_attachmentGeneration.load() != attachmentGeneration || (!began && !forwarded->test(index))) {
 				return;
 			}
-			const int32_t displayId = drawableWindowId(windowId);
+			const int32_t displayId = drawableWindowId(windowId, expectedId);
 			if (finished) {
 				forwarded->reset(index);
 			}
