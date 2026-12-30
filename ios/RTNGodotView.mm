@@ -429,7 +429,10 @@ static void sendTouch(int32_t windowId, int index, godot::Vector2 position, bool
 
 - (void)layoutSubviews {
 	[super layoutSubviews];
+	[self resizeRenderingLayerWithRetry:YES];
+}
 
+- (void)resizeRenderingLayerWithRetry:(BOOL)canRetry {
 	if (![self ownsRenderingLayer]) {
 		return;
 	}
@@ -472,19 +475,31 @@ static void sendTouch(int32_t windowId, int index, godot::Vector2 position, bool
 			return;
 		}
 		const int32_t displayId = drawableWindowId(windowId, expectedId);
-		if (displayId < 0) {
-			return;
+		bool resized = false;
+		if (displayId >= 0) {
+			auto *display = godot::DisplayServerEmbedded::get_singleton();
+			display->resize_window(pixelSize, displayId);
+			// resize_window returns void and can leave the previous drawable size on failure.
+			resized = display->window_get_size(displayId) == pixelSize;
+			if (resized) {
+				// CPU submission does not guarantee GPU presentation.
+				GodotModule::get_singleton()->iterate();
+			}
 		}
-		godot::DisplayServerEmbedded::get_singleton()->resize_window(pixelSize, displayId);
-		// Submit a frame at the new size before exposing the layer. This
-		// orders CPU work; it is not a GPU presentation-completion signal.
-		GodotModule::get_singleton()->iterate();
 		dispatch_async(dispatch_get_main_queue(), ^{
 			if (![self ownsRenderingLayer] ||
 					self->_attachmentGeneration.load() != attachmentGeneration ||
 					self->_resizeGeneration.load() != resizeGeneration ||
 					self->_windowId != windowId ||
 					self->_renderingLayer != renderingLayer) {
+				return;
+			}
+
+			if (!resized) {
+				self->_lastRequestedPixelSize = godot::Vector2i();
+				if (canRetry) {
+					[self resizeRenderingLayerWithRetry:NO];
+				}
 				return;
 			}
 
