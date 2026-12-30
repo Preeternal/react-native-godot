@@ -37,12 +37,24 @@
 
 ### Breaking changes for apps moving to LibGodot 4.8
 
-- **ANGLE is limited to the ARM64 iOS Simulator.** The 4.7.2 Android
-  prebuilt could load separately supplied ANGLE libraries and try them
-  if system GLES failed. The AAR itself did not bundle those libraries.
-  That fallback came from the LibGodot fork. The 4.8 port uses new
-  platform-specific embedded window code and implements ANGLE only on
-  Simulator, where it lets GLES run over Metal.
+- **ARM64 iOS Simulator now defaults to ANGLE in Debug** with an ANGLE-enabled
+  4.8 SDK. The [Preeternal/godot fork](https://github.com/Preeternal/godot/commit/36a1822860341d6a6038148142a5253bd34d900e)
+  added support for running OpenGL ES over Metal alongside system OpenGL ES
+  (EAGL). With 4.7.2, both Debug and Release defaulted to EAGL. Release
+  still defaults to EAGL. Pass `--rendering-driver opengl3` to keep EAGL
+  in Debug.
+
+  In the Debug example's rotating cube scene on an M4 Max, switching from
+  EAGL to ANGLE in the same 4.8 SDK reduced the median p95 frame interval
+  from **90.28 ms to 18.24 ms** across three runs per driver. ANGLE took
+  longer to draw the first frame in a fresh Simulator app container and
+  reached it faster on repeat launches.
+
+- **ANGLE is unavailable on physical devices.** The 4.7.2 Android prebuilt
+  could try separately supplied ANGLE libraries if system GLES failed.
+  The AAR itself did not bundle those libraries. The 4.8 port uses new
+  platform-specific embedded window code. It supports ANGLE only on
+  Simulator and drops the fork's Android fallback.
 - If you explicitly request `opengl3_angle` on Android or a physical iPhone
   or iPad, switch to `opengl3` with `gl_compatibility` for system GLES.
   If you relied on the Android fallback, test system GLES on the affected
