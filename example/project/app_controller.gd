@@ -7,6 +7,8 @@ func open_window(window_name: String) -> Window:
 	window_status_update.emit("Window opened: " + window_name)
 	var root = get_tree().root
 	var window := Window.new()
+	# A visible embedded window would take input from the main scene before native attach.
+	window.visible = false
 	window.world_3d = World3D.new()
 	var current_window = get_viewport().get_window()
 	window.size = current_window.size

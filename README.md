@@ -343,7 +343,10 @@ See the [scene switch example](example/README.md#android-first-frame).
 
 ### Named windows
 
-Create a Godot subwindow with the matching name, then embed it in another view:
+Create a Godot `Window` with the matching name. Set `window.visible = false`
+before adding it to the scene tree. Otherwise the embedded window can take
+input from the main scene while the native view is mounting. The bridge
+shows the window when attaching its surface.
 
 ```tsx
 <RTNGodotView style={{ flex: 1 }} windowName="subwindow" />

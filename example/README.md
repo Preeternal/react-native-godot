@@ -11,6 +11,23 @@ share one engine instance.
 On iOS, `@dr.pogodin/react-native-fs` locates the bundled PCK files. Android
 loads the exported resources from `android/app/src/main/assets`.
 
+## Named window input
+
+[Re-export both projects](#export-godot-resources) and rebuild the example
+before checking changes to `app_controller.gd`. Each project adds its
+[named window](../README.md#named-windows) hidden so the cube keeps receiving
+input until the torus has its own surface.
+
+1. Press **Start 1**, drag on the cube, tap **Open Window**, then tap and
+   drag on the torus. Tap **Close** and drag on the cube again.
+2. Repeat with a quick **Open Window** → **Close** while the view is loading.
+   Stop the engine and repeat both cases with **Start 2**.
+3. On iOS, trace `InputEventScreenTouch` and `InputEventScreenDrag` in each
+   scene's `_input`. Check the scene as well as the event's window ID.
+   An embedded child shares its parent's ID. Every drag, release or cancellation
+   must follow a press in the same scene for that index. A press still queued
+   at detach must leave no trailing events.
+
 ## Startup and renderers
 
 The native iOS bridge selects the renderer before creating the instance:

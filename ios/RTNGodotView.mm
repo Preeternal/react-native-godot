@@ -26,7 +26,9 @@
 #import <React/RCTLog.h>
 #import <React/RCTUIManager.h>
 
+#include <bitset>
 #include <cmath>
+#include <memory>
 
 #include <godot_cpp/classes/display_server_embedded.hpp>
 #include <godot_cpp/classes/engine.hpp>
@@ -94,6 +96,9 @@ static void sendTouch(int32_t windowId, int index, godot::Vector2 position, bool
 	uint64_t _engineGeneration;
 	double _contentScaleFactor;
 	UITouch *_touches[MAX_TOUCH_COUNT];
+	// UIKit can reuse an index before Godot processes its press. Only the Godot
+	// thread reads or changes these bits, scoped to a single attachment.
+	std::shared_ptr<std::bitset<MAX_TOUCH_COUNT>> _forwardedTouches;
 	bool _propsUpdated;
 	bool _instanceCallbackRegistered;
 	bool _isMounted;
@@ -237,22 +242,24 @@ static void sendTouch(int32_t windowId, int index, godot::Vector2 position, bool
 - (void)invalidateAttachment {
 	++_attachmentGeneration;
 	++_resizeGeneration;
-	std::vector<int> ids;
 	for (int i = 0; i < MAX_TOUCH_COUNT; ++i) {
-		if (_touches[i]) {
-			ids.push_back(i);
-		}
 		_touches[i] = nil;
 	}
+	auto forwarded = std::move(_forwardedTouches);
 	const uint64_t windowId = _windowId;
-	if (ids.empty() || !windowId) {
+	if (!forwarded || !windowId) {
 		return;
 	}
-	GodotModule::get_singleton()->runWithInstance(_engineGeneration, [windowId, ids]() {
+	GodotModule::get_singleton()->runWithInstance(_engineGeneration, [windowId, forwarded]() {
+		if (forwarded->none()) {
+			return;
+		}
 		const int32_t displayId = drawableWindowId(windowId);
 		if (displayId >= 0) {
-			for (int id : ids) {
-				sendTouch(displayId, id, {}, false, false, true);
+			for (int index = 0; index < MAX_TOUCH_COUNT; ++index) {
+				if (forwarded->test(index)) {
+					sendTouch(displayId, index, {}, false, false, true);
+				}
 			}
 		}
 	});
@@ -491,6 +498,10 @@ static void sendTouch(int32_t windowId, int index, godot::Vector2 position, bool
 		}
 		const bool finished = phase == UITouchPhaseEnded || phase == UITouchPhaseCancelled;
 		_touches[index] = finished ? nil : touch;
+		if (!_forwardedTouches) {
+			_forwardedTouches = std::make_shared<std::bitset<MAX_TOUCH_COUNT>>();
+		}
+		const auto forwarded = _forwardedTouches;
 		const godot::Vector2 position((point.x - frame.origin.x) * scale, (point.y - frame.origin.y) * scale);
 		const bool doubleTap = began && touch.tapCount > 1;
 		godot::Vector2 relative, tilt;
@@ -503,17 +514,22 @@ static void sendTouch(int32_t windowId, int index, godot::Vector2 position, bool
 			pressure = touch.maximumPossibleForce > 0 ? touch.force / touch.maximumPossibleForce : 0;
 		}
 		GodotModule::get_singleton()->runWithInstance(_engineGeneration, [=]() {
-			// A queued release must finish the old touch before a replacement host reuses its index.
-			const bool detached = self->_attachmentGeneration.load() != attachmentGeneration;
-			if (detached && !finished) {
+			// On detach the queued cancellation owns all outstanding presses.
+			if (self->_attachmentGeneration.load() != attachmentGeneration || (!began && !forwarded->test(index))) {
 				return;
 			}
 			const int32_t displayId = drawableWindowId(windowId);
+			if (finished) {
+				forwarded->reset(index);
+			}
 			if (displayId < 0) {
 				return;
 			}
-			if (phase != UITouchPhaseMoved) {
-				sendTouch(displayId, index, position, began, doubleTap, detached || phase == UITouchPhaseCancelled);
+			if (began || finished) {
+				if (began) {
+					forwarded->set(index);
+				}
+				sendTouch(displayId, index, position, began, doubleTap, phase == UITouchPhaseCancelled);
 				return;
 			}
 			godot::Ref<godot::InputEventScreenDrag> drag;

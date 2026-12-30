@@ -7,7 +7,9 @@
   `libgodot_create_godot_instance_with_logger`. Keep the engine and bindings
   together when testing local builds.
 - Forward iOS touch and drag events through Godot Input for the attached
-  window, including release outside the view and cancellation on detach.
+  window, including release outside the view. On detach, cancel only presses
+  already forwarded to Godot. The example keeps [named windows](README.md#named-windows)
+  hidden until native attachment to avoid stealing main-window gestures.
 
 - [Android main window](README.md#android-main-window) waits for a draw
   before revealing a reattached layer. Use `androidFrameRequest` and
