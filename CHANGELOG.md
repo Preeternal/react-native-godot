@@ -35,6 +35,21 @@
   setting by default. The downloader now accepts `--platform android|ios`
   with either recording flag.
 
+### Breaking changes for apps moving to LibGodot 4.8
+
+- **ANGLE is limited to the ARM64 iOS Simulator.** The 4.7.2 Android
+  prebuilt could load separately supplied ANGLE libraries and try them
+  if system GLES failed. The AAR itself did not bundle those libraries.
+  That fallback came from the LibGodot fork. The 4.8 port uses new
+  platform-specific embedded window code and implements ANGLE only on
+  Simulator, where it lets GLES run over Metal.
+- If you explicitly request `opengl3_angle` on Android or a physical iPhone
+  or iPad, switch to `opengl3` with `gl_compatibility` for system GLES.
+  If you relied on the Android fallback, test system GLES on the affected
+  GPUs before upgrading. Apps already using system GLES, Vulkan or native
+  Metal can keep their [renderer settings](README.md#choosing-a-renderer)
+  with the standard SDK.
+
 ---
 
 ## v0.2.3 — AGP 9 compatibility
