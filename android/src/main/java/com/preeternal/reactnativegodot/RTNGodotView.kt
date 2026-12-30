@@ -58,7 +58,14 @@ class RTNGodotView(context: Context) : SurfaceView(context), SurfaceHolder.Callb
   }
 
   fun setWindowName(newWindowName: String?) {
-    windowName = newWindowName ?: ""
+    val name = newWindowName ?: ""
+    if (windowName == name) return
+    if (!firstChange) RTNLibGodot.getInstance().removeWindow(windowName, this)
+    windowName = name
+    if (!firstChange) {
+      val frame = holder.surfaceFrame
+      RTNLibGodot.getInstance().updateWindow(name, this, frame.width(), frame.height(), firstChange = true)
+    }
   }
 
   override fun surfaceRedrawNeeded(surfaceHolder: SurfaceHolder) {
@@ -77,17 +84,22 @@ class RTNGodotView(context: Context) : SurfaceView(context), SurfaceHolder.Callb
     height: Int,
   ) {
     Log.i(TAG, "surfaceChanged: $windowName ${surfaceHolder.surface} $format $width $height")
+    if (width <= 0 || height <= 0) return
     RTNLibGodot.getInstance().updateWindow(windowName, this, width, height, firstChange)
     firstChange = false
   }
 
   override fun surfaceDestroyed(surfaceHolder: SurfaceHolder) {
     Log.i(TAG, "surfaceRemoved: $windowName ${surfaceHolder.surface}")
+    if (firstChange) return
+    firstChange = true
     RTNLibGodot.getInstance().removeWindow(windowName, this)
   }
 
   @SuppressLint("ClickableViewAccessibility")
   override fun onTouchEvent(event: MotionEvent): Boolean {
+    val host = RTNLibGodot.getInstance()
+    if (windowName.isNotEmpty() && !host.ownsNamedWindow(windowName, this)) return true
     if (event.actionMasked == MotionEvent.ACTION_DOWN) doubleTap = false
     gestureDetector.onTouchEvent(event)
     val positions = FloatArray(event.pointerCount * 6)
@@ -102,7 +114,7 @@ class RTNGodotView(context: Context) : SurfaceView(context), SurfaceHolder.Callb
       positions[offset + 4] = -kotlin.math.sin(orientation) * kotlin.math.sin(tilt)
       positions[offset + 5] = kotlin.math.cos(orientation) * kotlin.math.sin(tilt)
     }
-    RTNLibGodot.getInstance().dispatchTouchEvent(
+    host.dispatchTouchEvent(
       windowName,
       event.actionMasked,
       event.getPointerId(event.actionIndex),

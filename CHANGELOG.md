@@ -18,6 +18,8 @@
 
 - Check that Godot accepted a named window's native surface before forwarding
   Android input or attaching its iOS layer. A failed replacement can be retried.
+  On Android, late touches, resizes and removal of the previous view no
+  longer affect the replacement or discard its pending request.
   On iOS with Godot 4.8, [updateWindow or remounting the view](README.md#named-windows)
   now replaces a stopped surface. Queued input and resizes stay bound to
   the original display ID.

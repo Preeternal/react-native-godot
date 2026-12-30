@@ -23,6 +23,9 @@ class RTNLibGodot private constructor() {
   }
 
   private val frames = MainSurfaceFrames<RTNGodotView>()
+  private val namedWindows = NamedWindowOwners<RTNGodotView>()
+
+  internal fun ownsNamedWindow(name: String, view: RTNGodotView) = namedWindows.owns(name, view)
 
   internal fun requestFrame(view: RTNGodotView) {
     val window = mainWindow ?: return
@@ -38,6 +41,7 @@ class RTNLibGodot private constructor() {
     requestChanged: Boolean = false,
   ) {
     if (name.isNotEmpty()) {
+      if (!namedWindows.attach(name, view, firstChange)) return
       updateWindowNative(name, view.holder.surface, width, height, 0)
       return
     }
@@ -71,6 +75,10 @@ class RTNLibGodot private constructor() {
         transaction.setVisibility(window.control, false)
         transaction.apply()
       }
+    } else if (!namedWindows.detach(name, view)) {
+      // The replacement may still be queued when the old SurfaceHolder goes away.
+      waitForWindowUpdatesNative()
+      return
     }
     removeWindowNative(name)
   }
@@ -138,6 +146,7 @@ class RTNLibGodot private constructor() {
   private external fun isCurrentEngineNative(engine: Long): Boolean
   private external fun updateWindowNative(name: String, surface: Surface, width: Int, height: Int, token: Long)
   private external fun removeWindowNative(name: String)
+  private external fun waitForWindowUpdatesNative()
 
   private external fun cleanup()
 

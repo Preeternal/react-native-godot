@@ -516,6 +516,11 @@ JNIEXPORT void JNICALL Java_com_preeternal_reactnativegodot_RTNLibGodot_removeWi
 	LibGodot::removeWindowNative(env, p_name);
 }
 
+JNIEXPORT void JNICALL Java_com_preeternal_reactnativegodot_RTNLibGodot_waitForWindowUpdatesNative(JNIEnv *, jclass) {
+	// Finish the queued handoff before surfaceDestroyed returns, without detaching the new owner.
+	GodotModule::get_singleton()->runOnGodotThread([]() {}, true);
+}
+
 JNIEXPORT void JNICALL Java_com_preeternal_reactnativegodot_RTNLibGodot_cleanup(JNIEnv *env, jclass clazz) {
 	LibGodot::cleanup(env);
 }
