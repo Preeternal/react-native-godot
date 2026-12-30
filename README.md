@@ -270,6 +270,12 @@ Start is explicit. `RTNGodotView` displays the engine's main window when
 `windowName` is omitted. Give the view a nonzero size. The `embedded` display
 driver is required.
 
+On Android, you can start the engine before mounting `RTNGodotView` once
+React Native has resumed the host Activity. The JavaScript bundle can load
+earlier. If `createInstance` runs before the Android host is initialized,
+the call fails and you can retry after resume. The bridge does not queue
+the request.
+
 Only one engine instance runs at a time. After stopping it, start a new instance
 with the same arguments or a different project. Stop the engine when your app
 no longer needs it; removing a view is not a request to destroy the engine.

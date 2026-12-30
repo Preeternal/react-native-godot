@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Initialize the Android host on resume if the TurboModule loaded before
+  React Native supplied the Activity. This lets apps [start Godot before
+  mounting a view](README.md#usage). Reject premature creation before
+  calling LibGodot with missing Android services.
+
 - Select the iOS create entry point using the Godot C++ headers. The pinned
   4.7.2 SDK keeps its original entry point. With 4.8, the bridge requires
   `libgodot_create_godot_instance_with_logger`. Keep the engine and bindings

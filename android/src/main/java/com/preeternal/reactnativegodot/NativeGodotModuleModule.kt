@@ -23,7 +23,7 @@ class NativeGodotModuleModule(
   private var invalidated = false
 
   init {
-    RTNLibGodot.getInstance().init(reactContext.currentActivity)
+    initHostIfAvailable()
 
     val callInvokerHolder = requireNotNull(reactContext.jsCallInvokerHolder) {
       "The JavaScript call invoker is not available"
@@ -38,12 +38,16 @@ class NativeGodotModuleModule(
     )
   }
 
+  private fun initHostIfAvailable() {
+    reactApplicationContext.currentActivity?.let { RTNLibGodot.getInstance().init(it) }
+  }
+
   override fun initialize() {
     super.initialize()
     val context = reactApplicationContext
     UiThreadUtil.runOnUiThread {
       if (invalidated) return@runOnUiThread
-      setHostActive(context.lifecycleState == LifecycleState.RESUMED)
+      if (context.lifecycleState == LifecycleState.RESUMED) onHostResume() else setHostActive(false)
       context.addLifecycleEventListener(this)
     }
   }
@@ -58,7 +62,10 @@ class NativeGodotModuleModule(
   }
 
   override fun onHostResume() {
-    if (!invalidated) setHostActive(true)
+    if (invalidated) return
+    // JS can load before ReactContext receives its Activity, even without a mounted Godot view.
+    initHostIfAvailable()
+    setHostActive(true)
   }
 
   override fun onHostPause() {

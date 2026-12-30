@@ -303,6 +303,13 @@ godot::GodotInstance *GodotModule::get_or_create_instance_on_godot_thread(std::v
 		}
 	}
 
+	// The host publishes the main surface only after installing the Android JNI services.
+	ANativeWindow *mainNativeWindow = LibGodot::get_main_surface();
+	if (!mainNativeWindow) {
+		LOGE("Android host is not initialized. Retry after the Activity resumes.");
+		return nullptr;
+	}
+
 	void *handle = nullptr;
 	RNLibGodotCreateAndroidFunction create = nullptr;
 	RNLibGodotDestroyFunction destroy = nullptr;
@@ -376,10 +383,9 @@ godot::GodotInstance *GodotModule::get_or_create_instance_on_godot_thread(std::v
 	}
 
 	// Initialize Android Surface
-	ANativeWindow *mainNativeWindow = LibGodot::get_main_surface();
 	uint32_t width = LibGodot::get_main_width();
 	uint32_t height = LibGodot::get_main_height();
-	if (mainNativeWindow == nullptr || width == 0 || height == 0) {
+	if (width == 0 || height == 0) {
 		LOGE("Main Android surface is unavailable");
 		cleanupFailedCreate();
 		return nullptr;

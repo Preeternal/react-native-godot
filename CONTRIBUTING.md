@@ -99,8 +99,10 @@ The iOS termination observer only destroys the engine when `iOSAppOnMac` is
 true. It waits for Godot-thread cleanup before returning to UIKit.
 Resign-active handling only pauses the engine.
 
-The Worklets patch in `.yarn/patches` handles RTTI for the custom Godot queue
-across shared-library boundaries. Keep it in place when testing this workspace.
+The workspace and example use the unpatched Worklets 0.14.1 npm release.
+On Android, keep the early `rtngodot` load in `NativeGodotModulePackage`.
+The load order matters for runtime type checks on the custom Godot queue
+across shared libraries.
 
 See [the template migration notes](docs/TEMPLATE_MIGRATION.md) for the files
 checked against the empty templates and the Godot-specific differences.
