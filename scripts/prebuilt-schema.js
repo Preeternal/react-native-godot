@@ -16,15 +16,26 @@ const descriptions = {
 
 function graphicsSchema(index, target, recording) {
     const profiles = profilesFor(index, target, recording);
+    // Different manifest row orders must produce identical completions for both audio modes.
+    const keys = Object.keys(profiles).sort();
+    if (keys.includes('standard')) {
+        keys.splice(keys.indexOf('standard'), 1);
+        keys.unshift('standard');
+    }
     return {
         type: 'string',
         default: 'standard',
-        enum: Object.keys(profiles),
-        enumDescriptions: Object.entries(profiles).map(
-            ([name, profile]) =>
-                descriptions[target][profile.graphics] +
-                (name.endsWith('-size') ? ' (optimized for size)' : '')
-        ),
+        enum: keys,
+        enumDescriptions: keys.map((key) => {
+            const drivers = descriptions[target][profiles[key].graphics];
+            if (!index) return drivers;
+            return (
+                drivers +
+                (key.endsWith('-size')
+                    ? ' · size (-Os)'
+                    : ' · speed_trace (-O2)')
+            );
+        }),
     };
 }
 

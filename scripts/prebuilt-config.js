@@ -152,7 +152,7 @@ function resolvePrebuiltConfig(appRoot, platform, localSet, pendingApp) {
         graphics: Object.fromEntries(
             Object.entries(profiles).map(([name, profile]) => [
                 name,
-                profile.graphics,
+                profile.key,
             ])
         ),
         simulatorAngle,

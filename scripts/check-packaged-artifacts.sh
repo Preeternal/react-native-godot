@@ -92,7 +92,12 @@ for pattern in "${forbidden_patterns[@]}"; do
   fi
 done
 
-node <<'NODE'
+tar -xOf "$TARBALL" package/package.json > "$TMP_DIR/manifest.json"
+tar -xOf "$TARBALL" package/scripts/package.schema.json > "$TMP_DIR/schema.json"
+node - "$TMP_DIR/manifest.json" "$TMP_DIR/schema.json" <<'NODE'
+const assert = require('node:assert/strict');
+const { packageSchema } = require('./scripts/prebuilt-schema');
+const { resolvePrebuiltConfig } = require('./scripts/prebuilt-config');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -100,7 +105,16 @@ const root = process.cwd();
 const packageJson = JSON.parse(
   fs.readFileSync(path.join(root, 'package.json'), 'utf8')
 );
-const entries = packageJson.prebuiltFiles ?? [];
+const packed = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+assert.deepEqual(packed.prebuiltFiles, packageJson.prebuiltFiles, 'Unexpected SDK files in package');
+assert.deepEqual(packed.prebuiltRelease, packageJson.prebuiltRelease, 'Unexpected SDK release in package');
+assert.deepEqual(
+  JSON.parse(fs.readFileSync(process.argv[3], 'utf8')),
+  packageSchema(packed.prebuiltRelease),
+  'Regenerate scripts/package.schema.json for the pinned SDK'
+);
+// Resolve the packaged defaults outside the checkout, independently of the example.
+const entries = resolvePrebuiltConfig(path.dirname(process.argv[2])).prebuiltFiles;
 const errors = [];
 const names = new Set();
 

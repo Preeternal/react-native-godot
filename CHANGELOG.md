@@ -7,6 +7,9 @@
   profiles for the selected microphone setting. Unknown settings and
   unavailable combinations now fail before download. The current 4.7.2
   pin supports only `standard`.
+- Show the full profile name in the installer and the compiler setting
+  in 4.8 editor completions. This distinguishes Android `gles-size` from
+  `gles` and iOS `standard-size` from `standard`.
 - Check explicit renderer arguments against the selected 4.8 SDK before
   engine creation. GLES-only device builds default to Compatibility.
 

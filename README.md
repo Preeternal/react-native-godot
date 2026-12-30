@@ -480,7 +480,7 @@ GLES + Metal on iPhone and iPad.
 
 | Step | Where | Effect |
 | --- | --- | --- |
-| 1. Select the binary | App `package.json` | A `gles` prebuilt removes Vulkan on Android or Metal on iOS devices, plus Godot's RenderingDevice. See [release sizes](#release-sizes-in-the-example-app). |
+| 1. Select the binary | App `package.json` | On Android, `gles` and `gles-size` omit Vulkan and Godot's RenderingDevice. See [release sizes](#release-sizes-in-the-example-app). |
 | 2. Choose the project renderer | Godot Project Settings → Rendering → Renderer | Choose Compatibility for GLES or Mobile for Vulkan/Metal. Check `rendering_method.mobile`. This leaves the binary size unchanged. |
 | 3. Start Godot | [Arguments to `createInstance`](#choosing-a-renderer) | Explicit arguments override project defaults. The 4.8 bridge checks the requested driver and method before engine creation. |
 
@@ -490,16 +490,29 @@ pin offers only `standard`. A 4.8 release must list the profile for that
 platform and [microphone setting](#select-microphone-capture-per-platform).
 An unsupported value fails with the available choices.
 
-For example, with a 4.8 release providing Android GLES without recording,
-this selects a smaller Android engine and keeps both drivers on iPhone.
+**Planned 4.8 release candidate.** Each row is planned with and without
+microphone capture. Choose one value per platform. The profile includes
+the compiler setting, so there is no separate `optimization` field.
+
+| Platform | `graphics` | Device drivers | Optimization |
+| --- | --- | --- | --- |
+| Android | `standard` (default) | GLES + Vulkan | `speed_trace` (`-O2`) |
+| Android | `gles` | GLES | `speed_trace` (`-O2`) |
+| Android | `gles-size` | GLES | `size` (`-Os`) |
+| iOS | `standard` (default) | GLES + Metal | `speed_trace` (`-O2`) |
+| iOS | `standard-size` | GLES + Metal | `size` (`-Os`) |
+
+With that release, this example optimizes both binaries for size and
+removes Vulkan on Android. To keep GLES only on Android with `-O2`,
+change `gles-size` to `gles`.
 
 ```json
 {
   "reactNativeGodot": {
     "microphone": false,
     "platforms": {
-      "android": { "graphics": "gles" },
-      "ios": { "graphics": "standard" }
+      "android": { "graphics": "gles-size" },
+      "ios": { "graphics": "standard-size" }
     }
   }
 }
@@ -548,6 +561,9 @@ slice, Debug defaults to ANGLE and Release to system GLES. Pass
 device profile.
 
 #### Release sizes in the example app
+
+Android with both drivers at `-Os` and GLES-only iOS were measured for
+comparison and are outside the [planned profiles](#choosing-a-graphics-profile).
 
 All sizes are in MiB. "Both" includes GLES + Vulkan on Android and
 GLES + Metal on iPhone. `speed_trace` uses `-O2` and `size` uses `-Os`

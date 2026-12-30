@@ -35,7 +35,8 @@ function archiveInfo(index, filename, audio) {
 
 function profilesFor(index, target, microphone) {
     // The pinned 4.7.2 archives predate release.json.
-    if (index === undefined) return { standard: { graphics: 'standard' } };
+    if (index === undefined)
+        return { standard: { key: 'standard', graphics: 'standard' } };
     if (
         index?.schema !== 'libgodot-mobile-release/v1' ||
         index.version?.version_major !== 4 ||
@@ -117,6 +118,8 @@ function profilesFor(index, target, microphone) {
         const key = optimize === 'speed_trace' ? graphics : graphics + '-size';
         if (options[key]) throw new Error(`Duplicate LibGodot profile: ${id}`);
         options[key] = {
+            // RN identifies the binary by key. Native renderer flags use the driver set.
+            key,
             graphics,
             id,
             filename,
