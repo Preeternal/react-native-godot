@@ -5,7 +5,6 @@ const packageRoot = path.resolve(__dirname, '..');
 const library = require('../package.json');
 const { selectProfile, releasePrebuilt } = require('./graphics-profiles');
 const release = library.prebuiltRelease;
-const localSetFile = path.join(packageRoot, '.libgodot-set');
 const exampleRoot = path.join(packageRoot, 'example');
 const configKey = 'reactNativeGodot';
 const validPlatforms = new Set(['android', 'ios']);
@@ -81,17 +80,14 @@ function readPackageConfig(appRoot, pendingApp) {
     return { app, microphone, microphones, platforms };
 }
 
-function resolvePrebuiltConfig(appRoot, platform, localSet, pendingApp) {
+function resolvePrebuiltConfig(appRoot, platform, pendingApp) {
     if (platform != null) validatePlatform(platform);
-    const hasLocalSet = fs.existsSync(localSetFile);
-    // Yarn runs at the checkout root. Pods and Gradle pass the native app
-    // directory, possibly through a symlink such as /var -> /private/var.
+    // Yarn installs from the workspace root. Native tools start in the example.
     if (
-        localSet ||
-        (hasLocalSet &&
-            (!appRoot ||
-                (fs.existsSync(appRoot) &&
-                    fs.realpathSync(appRoot) === packageRoot)))
+        (!appRoot ||
+            (fs.existsSync(appRoot) &&
+                fs.realpathSync(appRoot) === packageRoot)) &&
+        fs.existsSync(path.join(exampleRoot, 'package.json'))
     ) {
         appRoot = exampleRoot;
     }
@@ -99,17 +95,11 @@ function resolvePrebuiltConfig(appRoot, platform, localSet, pendingApp) {
         appRoot,
         pendingApp
     );
-    if (
-        !localSet &&
-        hasLocalSet &&
-        app &&
+    const localSet =
+        app?.manifest.libgodotPrebuiltDir &&
         path.dirname(fs.realpathSync(app.filename)) === exampleRoot
-    ) {
-        localSet = path.resolve(
-            packageRoot,
-            fs.readFileSync(localSetFile, 'utf8').trim()
-        );
-    }
+            ? path.resolve(exampleRoot, app.manifest.libgodotPrebuiltDir)
+            : undefined;
     const index = localSet
         ? JSON.parse(
               fs.readFileSync(path.join(localSet, 'release.json'), 'utf8')
@@ -197,7 +187,7 @@ function setMicrophone(appRoot, microphone, platform) {
     }
 
     // Reject an unavailable graphics/audio pair before rewriting the consumer's file.
-    resolvePrebuiltConfig(appRoot, undefined, undefined, app);
+    resolvePrebuiltConfig(appRoot, undefined, app);
     const indent = /\n([ \t]+)"/.exec(contents)?.[1] ?? '  ';
     fs.writeFileSync(
         appPackagePath,
@@ -209,9 +199,7 @@ function parseArguments(args) {
     const options = {};
     for (let index = 0; index < args.length; index++) {
         const arg = args[index];
-        if (arg === '--local-set' && args[index + 1])
-            options.localSet = path.resolve(args[++index]);
-        else if (arg === '--app-root' && args[index + 1])
+        if (arg === '--app-root' && args[index + 1])
             options.appRoot = args[++index];
         else if (arg === '--platform' && args[index + 1])
             options.platform = args[++index];
@@ -223,7 +211,6 @@ function parseArguments(args) {
 }
 
 module.exports = {
-    localSetFile,
     resolvePrebuiltConfig,
     setMicrophone,
     parseArguments,
@@ -233,7 +220,7 @@ if (require.main === module) {
     try {
         const options = parseArguments(process.argv.slice(2));
         process.stdout.write(
-            `${JSON.stringify(resolvePrebuiltConfig(options.appRoot, options.platform, options.localSet))}\n`
+            `${JSON.stringify(resolvePrebuiltConfig(options.appRoot, options.platform))}\n`
         );
     } catch (error) {
         process.stderr.write(`${error.message}\n`);

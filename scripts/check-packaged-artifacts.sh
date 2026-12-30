@@ -79,7 +79,6 @@ forbidden_patterns=(
   '^package/(android|ios)/libs/'
   '^package/(android|ios)/local\.properties$'
   '^package/(example|node_modules)/'
-  '^package/\.libgodot-set$'
   '^package/\.build/'
   '(^|/)\.DS_Store$'
 )

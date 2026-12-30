@@ -2,6 +2,7 @@
   "name": "@preeternal/react-native-godot-example",
   "version": "0.0.1",
   "private": true,
+  "libgodotPrebuiltDir": "../../libgodot/build/prebuilt/sets/f38e7c0",
   "scripts": {
     "android": "react-native run-android",
     "ios": "react-native run-ios",

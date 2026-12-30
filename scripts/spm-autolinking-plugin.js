@@ -1,6 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const { localSetFile, resolvePrebuiltConfig } = require('./prebuilt-config');
+const { resolvePrebuiltConfig } = require('./prebuilt-config');
 
 const packageRoot = path.resolve(__dirname, '..');
 
@@ -99,7 +99,6 @@ module.exports = function godotSpmAutolinkingPlugin(context) {
             path.join(packageRoot, 'scripts', 'prebuilt-config.js'),
             path.join(packageRoot, 'scripts', 'graphics-profiles.js'),
             path.join(packageRoot, 'scripts', 'spm-autolinking-plugin.js'),
-            ...(selection.localSet ? [localSetFile] : []),
             ...(selection.appPackagePath ? [selection.appPackagePath] : []),
         ],
     };

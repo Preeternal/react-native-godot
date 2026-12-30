@@ -1,14 +1,12 @@
 #!/usr/bin/env node
 
-// Install the app's selected engine and C++ bindings. In a development checkout,
-// --local-set <directory> selects a complete LibGodot 4.8 build for the example.
+// Install the app's selected engine and C++ bindings.
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 const { execFileSync, execFile } = require('child_process');
 const {
-    localSetFile,
     resolvePrebuiltConfig,
     setMicrophone,
     parseArguments,
@@ -129,12 +127,6 @@ function resolveRepoRelative(relativePath) {
  */
 (async () => {
     const options = parseArguments(process.argv.slice(2));
-    if (
-        options.localSet &&
-        (options.appRoot || options.microphone !== undefined)
-    ) {
-        throw new Error('Select the local SDK separately from app options.');
-    }
     if (options.platform != null && options.microphone === undefined) {
         throw new Error(
             '--platform requires --with-recording or --without-recording.'
@@ -143,11 +135,7 @@ function resolveRepoRelative(relativePath) {
     if (options.microphone !== undefined) {
         setMicrophone(options.appRoot, options.microphone, options.platform);
     }
-    const selection = resolvePrebuiltConfig(
-        options.appRoot,
-        undefined,
-        options.localSet
-    );
+    const selection = resolvePrebuiltConfig(options.appRoot);
     if (selection.localSet) {
         console.log(
             `Local LibGodot: ${selection.localSet} (Godot ${selection.revisions.godot})`
@@ -272,13 +260,6 @@ function resolveRepoRelative(relativePath) {
         }
     }
 
-    if (options.localSet) {
-        // Activate for subsequent Pods, Gradle and Yarn runs only after installation.
-        fs.writeFileSync(
-            localSetFile,
-            path.relative(path.dirname(localSetFile), options.localSet) + '\n'
-        );
-    }
     console.log('\nAll prebuilt files have been processed successfully.');
 })().catch((error) => {
     console.error(error.message);

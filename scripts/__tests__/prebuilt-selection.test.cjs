@@ -573,21 +573,29 @@ test('selects a verified local 4.8 set for the example only', (t) => {
         });
     const {
         resolvePrebuiltConfig: select,
-        localSetFile,
         setMicrophone: setExampleMicrophone,
     } = require(path.join(checkout, 'scripts/prebuilt-config'));
+    const appFile = path.join(example, 'package.json');
+    const manifest = {
+        name: 'example',
+        libgodotPrebuiltDir: path.relative(example, sdk),
+    };
+    fs.writeFileSync(appFile, JSON.stringify(manifest));
+    assert.throws(() => select(example), /release\.json/);
     const android = index.archives['libgodot-android-no-record.zip'];
     const hash = android.sha256;
     android.sha256 = '0'.repeat(64);
     save();
-    const failed = run('--local-set', sdk);
+    const failed = run();
     assert.notEqual(failed.status, 0);
     assert.match(failed.stderr, /Checksum mismatch/);
-    assert.equal(fs.existsSync(localSetFile), false);
+    assert.equal(fs.readFileSync(appFile, 'utf8'), JSON.stringify(manifest));
     android.sha256 = hash;
     save();
-    const installed = run('--local-set', sdk);
+    const installed = run();
     assert.equal(installed.status, 0, installed.stderr);
+    assert.equal(select(example).localSet, fs.realpathSync(sdk));
+    fs.writeFileSync(f.manifestPath, JSON.stringify(manifest));
     assert.equal(select(f.app).localSet, undefined);
     assert.deepEqual(
         select(checkout).prebuiltFiles,
@@ -617,14 +625,13 @@ test('selects a verified local 4.8 set for the example only', (t) => {
             e.filename
         );
     }
-    const appFile = path.join(example, 'package.json');
     const config = {
         platforms: { android: { graphics: 'gles' }, ios: { graphics: 'gles' } },
     };
     const configure = () =>
         fs.writeFileSync(
             appFile,
-            JSON.stringify({ name: 'example', reactNativeGodot: config })
+            JSON.stringify({ ...manifest, reactNativeGodot: config })
         );
     configure();
     assert.throws(
