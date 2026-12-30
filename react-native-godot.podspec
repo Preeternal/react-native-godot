@@ -21,9 +21,13 @@ Pod::Spec.new do |s|
 
   # Vendored frameworks are taken from the pre‑built location.
   # Using the helper ensures the path stays in sync with package.json.
+  selection = ios_prebuilt_selection
+  if selection["simulatorAngle"]
+    s.compiler_flags = "-DRN_GODOT_SIMULATOR_ANGLE=1"
+  end
   s.vendored_frameworks = [
-    File.join(prebuilt_path("libgodot"), "libgodot.xcframework"),
-    File.join(prebuilt_path("libgodot-cpp"), "libgodot-cpp.xcframework")
+    File.join(prebuilt_path("libgodot", selection), "libgodot.xcframework"),
+    File.join(prebuilt_path("libgodot-cpp", selection), "libgodot-cpp.xcframework")
   ]
 
   s.weak_frameworks = 'libgodot'

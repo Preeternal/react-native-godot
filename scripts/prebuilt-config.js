@@ -81,6 +81,12 @@ function resolvePrebuiltConfig(appRoot, platform) {
         );
     }
     return {
+        // LibGodot reserves -sim-angle- for the combined EAGL + ANGLE slice.
+        simulatorAngle: prebuiltFiles.some(
+            (entry) =>
+                entry.name === 'libgodot' &&
+                entry.filename.includes('-sim-angle-')
+        ),
         microphone: platform ? microphones[platform] : microphone,
         microphones: platform
             ? { [platform]: microphones[platform] }

@@ -293,7 +293,18 @@ godot::GodotInstance *GodotModule::get_or_create_instance_on_godot_thread(std::v
 		}
 	}
 
-	const auto renderer = rn_godot::configure_apple_renderer(args, TARGET_OS_SIMULATOR);
+	// The SDK uses template_release for both app configurations.
+#if defined(DEBUG) && DEBUG
+	constexpr bool debug = true;
+#else
+	constexpr bool debug = false;
+#endif
+#if defined(RN_GODOT_SIMULATOR_ANGLE) && GODOT_VERSION_MAJOR == 4 && GODOT_VERSION_MINOR >= 8
+	constexpr bool simulator_angle = true;
+#else
+	constexpr bool simulator_angle = false;
+#endif
+	const auto renderer = rn_godot::configure_apple_renderer(args, {TARGET_OS_SIMULATOR, debug, simulator_angle});
 	if (!renderer.error.empty()) {
 		LOGE("Invalid iOS renderer request: %s", renderer.error.c_str());
 		return nullptr;

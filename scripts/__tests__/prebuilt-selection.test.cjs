@@ -412,3 +412,50 @@ test('downloader persists CLI selection, fetches one set, preserves cached versi
         'false'
     );
 });
+
+test('only the selected dual-driver archive enables Simulator ANGLE in Pods and SwiftPM', (t) => {
+    const f = fixture(t);
+    const installed = path.join(f.directory, 'library');
+    fs.mkdirSync(path.join(installed, 'scripts'), { recursive: true });
+    for (const file of [
+        'Package.swift',
+        'prebuilt-utils.rb',
+        'scripts/prebuilt-config.js',
+        'scripts/spm-autolinking-plugin.js',
+    ]) {
+        fs.copyFileSync(path.join(root, file), path.join(installed, file));
+    }
+    const metadata = JSON.parse(JSON.stringify(library));
+    const engine = metadata.prebuiltFiles.find((e) => e.name === 'libgodot');
+    engine.filename = 'libgodot-sim-angle-no-record.xcframework.zip';
+    fs.writeFileSync(
+        path.join(installed, 'package.json'),
+        JSON.stringify(metadata)
+    );
+    const plugin = require(
+        path.join(installed, 'scripts/spm-autolinking-plugin')
+    );
+    for (const microphone of [false, true]) {
+        setMicrophone(f.app, microphone, 'ios');
+        const pods = execFileSync(
+            'ruby',
+            [
+                '-r',
+                path.join(installed, 'prebuilt-utils.rb'),
+                '-e',
+                'puts ios_prebuilt_selection.fetch("simulatorAngle")',
+            ],
+            { cwd: f.app, encoding: 'utf8' }
+        );
+        assert.equal(pods.trim(), String(!microphone));
+        const result = plugin({ appRoot: f.app, outputDir: f.app });
+        const manifest = fs.readFileSync(
+            path.join(result.packageDependencies[0].path, 'Package.swift'),
+            'utf8'
+        );
+        assert.equal(
+            manifest.includes('.define("RN_GODOT_SIMULATOR_ANGLE")'),
+            !microphone
+        );
+    }
+});

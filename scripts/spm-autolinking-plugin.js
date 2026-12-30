@@ -33,6 +33,13 @@ module.exports = function godotSpmAutolinkingPlugin(context) {
     manifest = manifest.replace(/path: "cpp"/g, 'path: "root/cpp"');
     manifest = manifest.replace(/path: "ios"/g, 'path: "root/ios"');
 
+    if (selection.simulatorAngle) {
+        manifest = manifest.replace(
+            /path: "root\/ios",[\s\S]*?cxxSettings: \[/,
+            '$&\n        .define("RN_GODOT_SIMULATOR_ANGLE"),'
+        );
+    }
+
     for (const [target, name] of [
         ['LibGodot', 'libgodot'],
         ['LibGodotCpp', 'libgodot-cpp'],

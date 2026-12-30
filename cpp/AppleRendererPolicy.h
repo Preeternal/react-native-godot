@@ -7,6 +7,12 @@
 
 namespace rn_godot {
 
+struct AppleRendererTarget {
+	bool simulator;
+	bool debug;
+	bool simulator_angle;
+};
+
 struct AppleRendererSelection {
 	std::string_view driver;
 	std::string_view method;
@@ -14,16 +20,23 @@ struct AppleRendererSelection {
 };
 
 // Choose before engine creation; an unsupported explicit request never retries.
-constexpr AppleRendererSelection select_apple_renderer(bool simulator,
+constexpr AppleRendererSelection select_apple_renderer(AppleRendererTarget target,
 		std::string_view driver = {}, std::string_view method = {}) {
 	if (driver.empty()) {
-		driver = method == "gl_compatibility" ? "opengl3" : (simulator ? "opengl3" : "metal");
+		if (target.simulator) {
+			driver = target.debug && target.simulator_angle ? "opengl3_angle" : "opengl3";
+		} else {
+			driver = method == "gl_compatibility" ? "opengl3" : "metal";
+		}
 	}
 	const bool opengl = driver.starts_with("opengl3");
 	if (method.empty()) {
 		method = opengl ? "gl_compatibility" : "mobile";
 	}
-	if (simulator && driver == "metal") {
+	if (driver == "opengl3_angle" && (!target.simulator || !target.simulator_angle)) {
+		return {driver, method, "opengl3_angle requires an ANGLE-enabled iOS Simulator SDK. Use opengl3 for system OpenGL ES."};
+	}
+	if (target.simulator && driver == "metal") {
 		return {driver, method, "Metal is unavailable in this iOS Simulator slice. Use opengl3/gl_compatibility, or an iPhone/iPad device for Metal."};
 	}
 	if (opengl && method != "gl_compatibility") {
@@ -43,7 +56,7 @@ struct AppleRendererArguments {
 	std::string error;
 };
 
-inline AppleRendererArguments configure_apple_renderer(std::vector<std::string> &args, bool simulator) {
+inline AppleRendererArguments configure_apple_renderer(std::vector<std::string> &args, AppleRendererTarget target) {
 	AppleRendererArguments result;
 	std::vector<std::string> normalized;
 	bool has_driver = false;
@@ -79,7 +92,7 @@ inline AppleRendererArguments configure_apple_renderer(std::vector<std::string> 
 		}
 		normalized.insert(normalized.end(), {option, value});
 	}
-	const auto selection = select_apple_renderer(simulator, result.requested_driver, result.requested_method);
+	const auto selection = select_apple_renderer(target, result.requested_driver, result.requested_method);
 	result.driver = selection.driver;
 	result.method = selection.method;
 	result.error = selection.error;

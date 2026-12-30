@@ -401,7 +401,14 @@ faster. See Godot's [renderer comparison](https://docs.godotengine.org/en/stable
 | Android       | `vulkan` / `mobile`            | Optional; validate on your target GPUs                    |
 | iPhone/iPad   | `metal` / `mobile`             | Native bridge default when renderer arguments are omitted |
 | iPhone/iPad   | `opengl3` / `gl_compatibility` | Explicit Compatibility option                             |
-| iOS Simulator | `opengl3` / `gl_compatibility` | Only packaged option; selected automatically              |
+| iOS Simulator | `opengl3` / `gl_compatibility` | Default for the pinned 4.7.2 SDK and Release builds      |
+
+On an ARM64 iOS Simulator, omit both renderer arguments for automatic
+selection. With a 4.8 dual-driver SDK (the `-sim-angle-` archive), the native
+Debug build selects `opengl3_angle` with `gl_compatibility`. ANGLE runs OpenGL ES
+over Metal. Release keeps system OpenGL ES (EAGL). To use EAGL in Debug,
+pass `opengl3` as shown below. Both drivers use the same archive. Requesting
+ANGLE on a device or with an EAGL-only SDK fails before engine creation.
 
 Pass the driver and method together in the arguments to `createInstance`,
 alongside your content path and `--display-driver embedded`:
@@ -450,10 +457,9 @@ Practical things to check before shipping:
   showing it again. Compare Release builds on real devices, measuring both
   first use and reuse. Creating an instance offscreen does not guarantee that
   every shader has been prepared. See Godot's [shader compilation guidance](https://docs.godotengine.org/en/stable/tutorials/performance/pipeline_compilations.html).
-- **Simulator:** the package supports ARM64 on Apple silicon, uses OpenGL and
-  contains no Metal backend. Explicit Metal requests are rejected before
-  engine creation. Device Metal may perform better, but Simulator frame rates
-  and visuals do not predict device results; check the actual device.
+- **Simulator:** the native Godot `metal` driver is unavailable. Explicit
+  requests for it are rejected before engine creation. Check frame rates and
+  visuals on your target devices separately.
 
 ### Android input
 
