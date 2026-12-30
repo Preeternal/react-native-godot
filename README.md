@@ -167,8 +167,11 @@ configuration, then rebuild your Development Build.
 
 ## Add your Godot project
 
-Export your Godot project as content (PCK or ZIP), rather than as a standalone
-application.
+Before exporting, check that your SDK supports the project's renderer.
+The standard SDK includes both device drivers. If you only need GLES, see
+[graphics profiles and app size](#choosing-a-graphics-profile).
+
+Export your Godot project as a content pack (PCK or ZIP).
 
 - **Android:** extract the exported ZIP into
   `android/app/src/main/assets/main/`, including its hidden `.godot` directory.
@@ -467,15 +470,47 @@ These measurements cover experimental LibGodot 4.8 builds without microphone
 capture. Version 0.2.3 ships with the 4.7.2 SDK built with `speed_trace`.
 The profiles below are build settings for LibGodot 4.8.
 
+#### Choosing a graphics profile
+
+Omit `graphics` to keep the standard SDK. It includes one engine per platform
+with GLES and Vulkan on Android, and GLES and Metal on iPhone/iPad.
+
+| Step                       | Where                                                                 | What it controls                                                                                                 |
+| -------------------------- | --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| 1. Choose a prebuilt       | App `package.json` (planned for 4.8)                                  | A GLES-only build omits the second driver to reduce app size.                                                    |
+| 2. Set the project default | Godot Project Settings → Rendering → Renderer                         | Choose Compatibility for GLES or Mobile for Vulkan/Metal. Check the mobile override (`rendering_method.mobile`). |
+| 3. Start Godot             | [Renderer arguments](#choosing-a-renderer) passed to `createInstance` | Startup arguments override project defaults. The iOS bridge supplies defaults for omitted arguments.             |
+
+**Planned 4.8 configuration.** The current downloader ignores `graphics`.
+Once profile selection ships with a matching GLES-only Android prebuilt,
+the following app setting will select it while keeping iOS on the standard SDK.
+
+```json
+{
+    "reactNativeGodot": {
+        "platforms": {
+            "android": { "graphics": "gles" }
+        }
+    }
+}
+```
+
 The [LibGodot build profiles](https://github.com/Preeternal/libgodot/blob/libgodot_48/doc/CI.md#mobile-release-profiles)
-control which drivers are compiled into the engine. The GLES-only build
-excludes Vulkan on Android or Metal on iPhone, along with Godot's RenderingDevice.
-Choosing GLES at runtime keeps the full engine binary on disk. For a smaller
-binary, select a matching prebuilt if available or build LibGodot from source.
-For example, to build the Android GLES-only profile with `-Os`, set
-`LIBGODOT_ANDROID_GRAPHICS=gles` and `LIBGODOT_OPTIMIZE=size` in the
-LibGodot build environment. On iPhone, pass
-`opengl3` and `gl_compatibility` explicitly with a GLES-only SDK.
+control which drivers are compiled into the engine. A GLES-only build omits
+Vulkan on Android or Metal on iPhone, along with Godot's RenderingDevice.
+Selecting Compatibility in `project.godot` leaves the native binary intact.
+To change profiles, install a matching prebuilt or build LibGodot from
+source, then rebuild the app. For an Android GLES-only source build with
+`-Os`, set `LIBGODOT_ANDROID_GRAPHICS=gles` and `LIBGODOT_OPTIMIZE=size`
+in the LibGodot build environment.
+
+**Check the driver before startup.** A project can export successfully
+even if its renderer is missing from the SDK. For example, requesting
+`vulkan` explicitly with a GLES-only build can produce
+`Unknown rendering driver 'vulkan', aborting.` The bridge does not retry
+with another driver. Pass `opengl3` and `gl_compatibility` explicitly
+with a GLES-only SDK, including on iPhone, or restore the standard SDK
+if you need Vulkan or Metal.
 
 #### Release sizes in the example app
 
@@ -490,6 +525,10 @@ with the Clang toolchains tested here. The separate Godot `speed` setting
 | Both           | `size`        |                53.01 |       66.91 |                  31.44 |         40.55 |     22.37 |
 | GLES only      | `speed_trace` |                51.53 |       66.36 |                  30.98 |         49.28 |     24.05 |
 | GLES only      | `size`        |                47.51 |       61.95 |                  29.08 |         34.44 |     19.78 |
+
+At `speed_trace`, switching to GLES only reduced the estimated Android ARM64
+download from 33.56 to 30.98 MiB (**2.58 MiB** saved) and the local iPhone
+IPA from 27.22 to 24.05 MiB (**3.17 MiB** saved).
 
 Engine columns show the uncompressed native binary. Package columns include
 React Native 0.88.0, Hermes and both example scenes. The AAB contains ARM64
