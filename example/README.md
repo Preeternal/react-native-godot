@@ -95,6 +95,12 @@ Set up both buttons before the run so the process stays alive throughout.
 
 ## Android first frame
 
+The example keeps an opaque gray view over the main window while content
+changes. Android submits a frame containing the cover before the example
+detaches the old view, switches scenes or destroys the engine. The
+example uses `registerFrameCommitCallback` with hardware acceleration
+on API 29+. Submission does not establish the exact display time.
+
 1. Press **Start 1**. Alternate **A · Cube** and **B · Torus**. Each press
    replaces the main view and changes the scene in one running instance.
    Repeat B, then switch A → B → A quickly.
@@ -102,8 +108,10 @@ Set up both buttons before the run so the process stays alive throughout.
    running. Wait for the attach log, then select A or B. This uses the
    prepared view. No previous shape should appear in it.
 3. Pause, select a scene and leave the engine paused. The example reports
-   a timeout after five seconds. Resume and select the scene again to retry.
-   Also test rotating, backgrounding, returning and Stop followed by Start.
+   a timeout after five seconds. The cover should remain in place through
+   Resume until a new selection succeeds. Also test rotation and backgrounding.
+   Press Stop while the torus is visible. The cover should stay up across
+   teardown until Start produces the first frame of the new session.
 4. Repeat with **Start 1 Vulkan** on a compatible device. Record the SDK,
    driver, GPU and OS for each run. Capture the display externally to check
    the first visible shape and any blank frames.
@@ -112,8 +120,12 @@ Set up both buttons before the run so the process stays alive throughout.
 adb logcat -v threadtime RTNGodotView:I LibGodot:I LibGodotJNI:I ReactNativeJS:I '*:S'
 ```
 
-Compare request, attach/resize, scene selection, main draw, reveal and
-detach. Match the request ID in JS with the native token in the attach
+Compare the `[Main] request` and `[Main] cover` IDs with detach, attach/resize,
+scene selection, main draw and reveal. Only the latest request may act on a
+cover submission or remove the cover on `onSurfaceReady`. Initial startup
+and restart use the first automatic event (ID 0) to request a fresh draw.
+The cover stays up until that positive ID is ready, since Vulkan can still
+be blank on the automatic reveal. Match JS IDs to tokens in the attach
 and reveal logs. The elapsed time ends at the JS readiness callback.
 Use video for tap-to-visible-frame timing.
 

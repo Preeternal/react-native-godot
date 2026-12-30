@@ -137,47 +137,65 @@ function closeSubwindow() {
 function MainWindow({
     navigation,
 }: NativeStackScreenProps<RootStackParamList, 'MainWindow'>) {
-    const [session, setSession] = React.useState(0);
-    const stop = () => {
-        destroyGodot()
-            .then(() => setSession((current) => current + 1))
-            .catch(console.error);
-    };
-    return (
+    const renderWindow = (
+        surface: React.ReactNode,
+        stop: () => void,
+        stopping: boolean
+    ) => (
         <View style={styles.container}>
             <View style={styles.buttonContainer}>
                 <Button
+                    disabled={stopping}
                     title="Start 1"
                     onPress={() => initGodot('GodotTest')}
                 />
                 <Button
+                    disabled={stopping}
                     title="Start 2"
                     onPress={() => initGodot('GodotTest2')}
                 />
                 {Platform.OS === 'android' && (
                     <Button
+                        disabled={stopping}
                         title="Start 1 Vulkan"
                         onPress={() => initGodot('GodotTest', 'vulkan')}
                     />
                 )}
-                <Button title="Stop" onPress={stop} />
-                <Button title="Pause" onPress={pauseGodot} />
-                <Button title="Resume" onPress={resumeGodot} />
+                <Button disabled={stopping} title="Stop" onPress={stop} />
                 <Button
+                    disabled={stopping}
+                    title="Pause"
+                    onPress={pauseGodot}
+                />
+                <Button
+                    disabled={stopping}
+                    title="Resume"
+                    onPress={resumeGodot}
+                />
+                <Button
+                    disabled={stopping}
                     title="Open Window"
                     onPress={() => {
                         navigation.navigate('SubWindow');
                     }}
                 />
             </View>
-            <View style={styles.godotContainer}>
-                {Platform.OS === 'android' ? (
-                    <AndroidMainWindow key={session} />
-                ) : (
-                    <RTNGodotView style={styles.godot} />
-                )}
-            </View>
+            <View style={styles.godotContainer}>{surface}</View>
         </View>
+    );
+
+    if (Platform.OS === 'android') {
+        return (
+            <AndroidMainWindow
+                renderWindow={renderWindow}
+                destroyGodot={destroyGodot}
+            />
+        );
+    }
+    return renderWindow(
+        <RTNGodotView style={styles.godot} />,
+        () => destroyGodot().catch(console.error),
+        false
     );
 }
 
