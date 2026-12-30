@@ -28,8 +28,8 @@ JavaScript. React Native handles the app UI; Godot renders inside a native view.
 | `0.1.0` — previous release     | 4.5.1         | [`godot-4.5`](https://github.com/Preeternal/react-native-godot/tree/godot-4.5) |
 | `0.2.x` — this README          | 4.7.2         | [`godot-4.7`](https://github.com/Preeternal/react-native-godot/tree/godot-4.7) |
 
-The 4.7 line is the current development focus. The `godot-4.5` branch is kept
-for possible fixes to the previous line; backports are considered as needed.
+The 0.2.x release line uses Godot 4.7.2. See the [4.8 preview measurements](#godot-48-preview-builds)
+for experimental builds. The `godot-4.5` branch remains available for backports.
 
 ## Compatibility
 
@@ -460,6 +460,77 @@ Practical things to check before shipping:
 - **Simulator:** the native Godot `metal` driver is unavailable. Explicit
   requests for it are rejected before engine creation. Check frame rates and
   visuals on your target devices separately.
+
+### Godot 4.8 preview builds
+
+These measurements cover experimental LibGodot 4.8 builds without microphone
+capture. Version 0.2.3 ships with the 4.7.2 SDK built with `speed_trace`.
+The profiles below are build settings for LibGodot 4.8.
+
+The [LibGodot build profiles](https://github.com/Preeternal/libgodot/blob/libgodot_48/doc/CI.md#mobile-release-profiles)
+control which drivers are compiled into the engine. The GLES-only build
+excludes Vulkan on Android or Metal on iPhone, along with Godot's RenderingDevice.
+Choosing GLES at runtime keeps the full engine binary on disk. For a smaller
+binary, select a matching prebuilt if available or build LibGodot from source.
+For example, to build the Android GLES-only profile with `-Os`, set
+`LIBGODOT_ANDROID_GRAPHICS=gles` and `LIBGODOT_OPTIMIZE=size` in the
+LibGodot build environment. On iPhone, pass
+`opengl3` and `gl_compatibility` explicitly with a GLES-only SDK.
+
+#### Release sizes in the example app
+
+All sizes are in MiB. "Both" includes GLES + Vulkan on Android and
+GLES + Metal on iPhone. `speed_trace` uses `-O2` and `size` uses `-Os`
+with the Clang toolchains tested here. The separate Godot `speed` setting
+(`-O3`) was outside this comparison.
+
+| Device drivers | Optimization  | Android ARM64 engine | Android AAB | Android ARM64 download | iPhone engine | Local IPA |
+| -------------- | ------------- | -------------------: | ----------: | ---------------------: | ------------: | --------: |
+| Both           | `speed_trace` |                57.67 |       71.90 |                  33.56 |         57.18 |     27.22 |
+| Both           | `size`        |                53.01 |       66.91 |                  31.44 |         40.55 |     22.37 |
+| GLES only      | `speed_trace` |                51.53 |       66.36 |                  30.98 |         49.28 |     24.05 |
+| GLES only      | `size`        |                47.51 |       61.95 |                  29.08 |         34.44 |     19.78 |
+
+Engine columns show the uncompressed native binary. Package columns include
+React Native 0.88.0, Hermes and both example scenes. The AAB contains ARM64
+and ARM32. Android download is a bundletool 1.18.3 estimate for one ARM64
+device (API 35, 420 dpi, ru-RU). The IPA is a locally compressed unsigned
+arm64 app. App Store download sizes require a distribution build. Simulator
+ANGLE is excluded from the iPhone binary.
+
+The two archives a developer downloads per platform (engine and C++ bindings)
+total 73.82 MiB on Android and 75.82 MiB on iOS for the full `speed_trace`
+profile, or 68.83 and 66.79 MiB for the full `size` profile. These totals
+include development files. Only the relevant native code ships in the app.
+
+#### Runtime in the example app
+
+Each cell shows `speed_trace` → `size`. The Android builds used the same
+GLES renderer with or without Vulkan compiled in. Both Simulator builds
+used ANGLE on Metal. The iPhone driver selection only affects the device slice.
+
+| ARM64 environment         | First frame (ms) |           FPS | Frame p95 (ms) | Process CPU (%) |     RSS (MiB) | 2,000 animation steps (ms) |
+| ------------------------- | ---------------: | ------------: | -------------: | --------------: | ------------: | -------------------------: |
+| Android AVD, both drivers |    661.5 → 683.0 | 44.20 → 43.64 |  30.52 → 30.70 |     53.0 → 51.9 | 283.2 → 279.3 |     15.63 → 17.60 (+12.6%) |
+| Android AVD, GLES only    |    649.0 → 668.0 | 43.13 → 44.10 |  30.62 → 30.45 |     53.1 → 54.0 | 280.1 → 276.6 |     15.61 → 17.84 (+14.3%) |
+| iOS Simulator, ANGLE      |    321.0 → 345.5 | 59.98 → 59.99 |  17.33 → 17.22 |       6.7 → 7.1 | 291.5 → 282.9 |      16.03 → 17.24 (+7.6%) |
+
+These are medians of four runs per Android build and six per Simulator
+build on an M4 Max. Each run started a fresh Release process after a warm-up.
+The Android 16 emulator used software rendering (SwiftShader) and
+recompiled a cached shader at startup. The iOS 27.2 Simulator used the host
+GPU and reported two different initial window sizes across launches.
+Compare builds within each row. Treat startup differences as inconclusive.
+
+First frame runs from the JS request to start Godot until its first
+`frame_post_draw`.
+FPS and p95 cover 240 draw intervals after 60 warm-up frames. CPU covers the
+whole app process (100% = one core). The cube scene also advances a synthetic
+64-bone animation. The last column gives the median of five batches of
+2,000 pose updates per run without waiting for the display. The percentages
+show the change in batch time, calculated before rounding. They do not
+predict FPS loss on a phone. Test your own scenes on physical devices before
+choosing a profile.
 
 ### Android input
 
