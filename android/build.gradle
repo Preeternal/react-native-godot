@@ -218,7 +218,8 @@ android {
                     "-DANDROID_TOOLCHAIN=clang",
                     "-DREACT_NATIVE_DIR=${toPlatformFileString(reactNativeRootDir.path)}",
                     "-DIS_NEW_ARCHITECTURE_ENABLED=${isNewArchitectureEnabled().toString()}",
-                    "-DGODOT_CPP_VERSION=${godotCppVersion}"
+                    "-DGODOT_CPP_VERSION=${godotCppVersion}",
+                    "-DRN_GODOT_GRAPHICS=${libGodotPackage.graphics ?: 'standard'}"
         }
     }
   }

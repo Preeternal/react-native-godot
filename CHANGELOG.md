@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Select [graphics profiles](README.md#choosing-a-graphics-profile) per
+  platform in `package.json`. The bundled JSON schema lists available
+  profiles for the selected microphone setting. Unknown settings and
+  unavailable combinations now fail before download. The current 4.7.2
+  pin supports only `standard`.
+- Check explicit renderer arguments against the selected 4.8 SDK before
+  engine creation. GLES-only device builds default to Compatibility.
+
 - Initialize the Android host on resume if the TurboModule loaded before
   React Native supplied the Activity. This lets apps [start Godot before
   mounting a view](README.md#usage). Reject premature creation before

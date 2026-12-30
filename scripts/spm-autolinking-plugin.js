@@ -33,10 +33,13 @@ module.exports = function godotSpmAutolinkingPlugin(context) {
     manifest = manifest.replace(/path: "cpp"/g, 'path: "root/cpp"');
     manifest = manifest.replace(/path: "ios"/g, 'path: "root/ios"');
 
-    if (selection.simulatorAngle) {
+    if (selection.iosDefines.length) {
         manifest = manifest.replace(
             /path: "root\/ios",[\s\S]*?cxxSettings: \[/,
-            '$&\n        .define("RN_GODOT_SIMULATOR_ANGLE"),'
+            '$&' +
+                selection.iosDefines
+                    .map((flag) => `\n        .define("${flag}"),`)
+                    .join('')
         );
     }
 
@@ -51,7 +54,7 @@ module.exports = function godotSpmAutolinkingPlugin(context) {
             new RegExp(
                 `\\.binaryTarget\\(\\s*name: "${target}",[\\s\\S]*?\\n    \\)`
             ),
-            `.binaryTarget(\n      name: "${target}",\n      url: "${entry.base_url}${entry.version}/${entry.filename}",\n      checksum: "${entry.shasum}"\n    )`
+            `.binaryTarget(\n      name: "${target}",\n      url: "${entry.base_url}${entry.releaseTag || entry.version}/${entry.filename}",\n      checksum: "${entry.shasum}"\n    )`
         );
     }
 
@@ -92,6 +95,7 @@ module.exports = function godotSpmAutolinkingPlugin(context) {
             path.join(packageRoot, 'Package.swift'),
             path.join(packageRoot, 'package.json'),
             path.join(packageRoot, 'scripts', 'prebuilt-config.js'),
+            path.join(packageRoot, 'scripts', 'graphics-profiles.js'),
             path.join(packageRoot, 'scripts', 'spm-autolinking-plugin.js'),
             ...(selection.appPackagePath ? [selection.appPackagePath] : []),
         ],

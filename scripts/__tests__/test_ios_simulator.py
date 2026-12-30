@@ -23,7 +23,8 @@ class SimulatorTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         (self.root / "scripts").mkdir()
-        shutil.copy(SCRIPT.parents[1] / "prebuilt-config.js", self.root / "scripts")
+        for script in ("prebuilt-config.js", "graphics-profiles.js"):
+            shutil.copy(SCRIPT.parents[1] / script, self.root / "scripts")
         self.write_app({})
         entries = []
         self.plists = {}

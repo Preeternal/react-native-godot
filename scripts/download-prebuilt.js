@@ -1,38 +1,6 @@
 #!/usr/bin/env node
 
-/**
- * Script to download pre‑built Godot zip files defined in the library's package.json.
- *
- * Usage (from the example project):
- *   yarn download-prebuilt
- *
- * The script:
- * 1. Reads the `prebuiltFiles` array from @preeternal/react-native-godot's package.json.
- * 2. For each entry it builds a download URL: `${base_url}${version}/${filename}`.
- * 3. If an environment variable named in the entry's `env` key is set and non‑empty,
- *    its value is treated as a path to a local archive file. The file is copied into
- *    the temporary folder and processed as if it had been downloaded.
- * 4. Otherwise the file is downloaded from the network to a temporary location.
- *    **Redirects (301, 302, 303, 307, 308) are now followed automatically via `curl -L`.**
- * 5. Verifies the SHA‑256 checksum against `shasum` unless the environment variable
- *    SHASUM_CHECK is set to "false".
- * 6. If the checksum matches (or verification is skipped), extracts the zip into
- *    `${destination_base_dir}/${name}/${version}` (creating directories as needed).
- *
- * Additional behaviour:
- * - If the target extraction folder (`destination_base_dir/name/version`) already
- *   exists and is not empty, the script skips processing that entry.
- * - The app's global and platform microphone settings select each platform's release set.
- * - --with-recording / --without-recording save the global choice; adding
- *   --platform saves a platform override.
- * - Previously installed versions are preserved when switching variants.
- *
- * NOTE:
- * The `destination_base_dir` values in package.json are now interpreted as
- * relative to the **parent folder of this script** (i.e. the repository root),
- * not relative to the current working directory from which the script is invoked.
- */
-
+// Install the app's selected engine and C++ bindings.
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
@@ -110,6 +78,15 @@ function computeSha256(filePath) {
     });
 }
 
+async function verifyArchive(file, name, expected) {
+    const actual = await computeSha256(file);
+    if (actual !== expected.toLowerCase()) {
+        throw new Error(
+            `Checksum mismatch for ${name}. Expected ${expected}, got ${actual}`
+        );
+    }
+}
+
 /**
  * Extract a zip file using the system `unzip` command.
  */
@@ -160,11 +137,15 @@ function resolveRepoRelative(relativePath) {
     }
     const selection = resolvePrebuiltConfig(options.appRoot);
     console.log(
-        `LibGodot microphone: android=${selection.microphones.android ? 'enabled (.1)' : 'excluded (.2)'}, ` +
-            `ios=${selection.microphones.ios ? 'enabled (.1)' : 'excluded (.2)'}`
+        `LibGodot microphone: android=${selection.microphones.android ? 'enabled' : 'excluded'}, ` +
+            `ios=${selection.microphones.ios ? 'enabled' : 'excluded'}`
+    );
+    console.log(
+        `LibGodot graphics: android=${selection.graphics.android}, ios=${selection.graphics.ios}`
     );
     // Determine whether checksum verification should be performed.
     const skipChecksum =
+        !selection.revisions &&
         process.env.SHASUM_CHECK &&
         process.env.SHASUM_CHECK.toLowerCase() === 'false';
 
@@ -185,25 +166,24 @@ function resolveRepoRelative(relativePath) {
         } = entry;
 
         // Build URL – use the `filename` field for the actual archive name.
-        const url = `${base_url}${version}/${filename}`;
+        const url = `${base_url}${entry.releaseTag || version}/${filename}`;
         console.log(`\nProcessing ${name} (version ${version})`);
-        console.log(`Downloading from: ${url}`);
+        console.log(`Source: ${url}`);
         const need_unzip = no_unpack.toLowerCase() === 'false';
 
         // Resolve destination directories relative to the repository root.
         const destBaseFull = resolveRepoRelative(destination_base_dir);
         const extractDir = path.join(destBaseFull, name, version);
 
-        // -----------------------------------------------------------------
-        // Skip logic: if target folder exists and is non‑empty, skip entry.
-        // -----------------------------------------------------------------
-        if (isNonEmptyDirectory(extractDir)) {
-            if (!replaceExisting) {
-                console.log(
-                    `Target directory ${extractDir} already exists and is not empty. Skipping this entry.`
-                );
-                continue; // move to next prebuilt file
-            }
+        const localFilePath = process.env[env]?.trim();
+        if (!replaceExisting && isNonEmptyDirectory(extractDir)) {
+            // An explicit override must match the selected release even on a cache hit.
+            if (entry.releaseTag && localFilePath)
+                await verifyArchive(localFilePath, name, shasum);
+            console.log(
+                `Target directory ${extractDir} already exists and is not empty. Skipping this entry.`
+            );
+            continue;
         }
 
         const tmpDir = fs.mkdtempSync(
@@ -212,18 +192,11 @@ function resolveRepoRelative(relativePath) {
         const tmpPath = path.join(tmpDir, filename);
 
         try {
-            // -------------------------------------------------------------
-            // 1️⃣ If an environment variable is provided, use the local file.
-            // -------------------------------------------------------------
-            if (env && process.env[env] && process.env[env].trim() !== '') {
-                const localFilePath = process.env[env];
-                console.log(
-                    `Environment variable ${env} is set. Using local archive: ${localFilePath}`
-                );
-
+            if (localFilePath) {
+                console.log(`Using local archive: ${localFilePath}`);
                 if (!fs.existsSync(localFilePath)) {
                     throw new Error(
-                        `Local file specified by ${env} does not exist: ${localFilePath}`
+                        `Local archive does not exist: ${localFilePath}`
                     );
                 }
 
@@ -243,12 +216,7 @@ function resolveRepoRelative(relativePath) {
             // 3️⃣ Verify checksum (unless disabled)
             // -------------------------------------------------------------
             if (!skipChecksum) {
-                const actualHash = await computeSha256(tmpPath);
-                if (actualHash !== shasum.toLowerCase()) {
-                    throw new Error(
-                        `Checksum mismatch for ${name}. Expected ${shasum}, got ${actualHash}`
-                    );
-                }
+                await verifyArchive(tmpPath, name, shasum);
                 console.log('Checksum verified.');
             } else {
                 console.log(

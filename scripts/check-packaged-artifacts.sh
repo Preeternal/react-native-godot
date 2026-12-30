@@ -43,6 +43,9 @@ required_paths=(
   package/react-native.config.js
   package/prebuilt-utils.rb
   package/scripts/download-prebuilt.js
+  package/scripts/graphics-profiles.js
+  package/scripts/package.schema.json
+  package/scripts/prebuilt-schema.js
   package/scripts/prebuilt-config.js
   package/scripts/spm-autolinking-plugin.js
   package/src/index.tsx
@@ -52,6 +55,9 @@ required_paths=(
   package/android/src/main/AndroidManifest.xml
   package/android/src/main/cpp/CMakeLists.txt
   package/ios/GodotModule.mm
+  package/cpp/AndroidRendererPolicy.h
+  package/cpp/AppleRendererPolicy.h
+  package/cpp/RendererArguments.h
   package/cpp/NativeGodotModule.cpp
 )
 

@@ -3,6 +3,7 @@ const path = require('node:path');
 
 const packageRoot = path.resolve(__dirname, '..');
 const library = require('../package.json');
+const { selectProfile, releasePrebuilt } = require('./graphics-profiles');
 const configKey = 'reactNativeGodot';
 const validPlatforms = new Set(['android', 'ios']);
 
@@ -24,8 +25,15 @@ function findAppPackage(start) {
     }
 }
 
-function microphoneValue(config, key, fallback) {
+function readSettings(config, key, fallback) {
     if (!isObject(config)) throw new Error(`${key} must be an object.`);
+    const allowed = key === configKey ? 'platforms' : 'graphics';
+    for (const field of Object.keys(config)) {
+        if (field !== 'microphone' && field !== allowed)
+            throw new Error(
+                `Unknown setting ${key}.${field}. Available: microphone, ${allowed}.`
+            );
+    }
     if (config.microphone === undefined) return fallback;
     if (typeof config.microphone !== 'boolean') {
         throw new Error(`${key}.microphone must be a boolean.`);
@@ -42,15 +50,18 @@ function validatePlatform(platform) {
     return platform;
 }
 
-function readPackageConfig(appRoot) {
-    const app = findAppPackage(
-        appRoot ||
-            process.env.INIT_CWD ||
-            process.env.npm_config_local_prefix ||
-            process.cwd()
-    );
-    const config = app?.manifest[configKey] ?? {};
-    const microphone = microphoneValue(config, configKey, false);
+function readPackageConfig(appRoot, pendingApp) {
+    const app =
+        pendingApp ??
+        findAppPackage(
+            appRoot ||
+                process.env.INIT_CWD ||
+                process.env.npm_config_local_prefix ||
+                process.cwd()
+        );
+    const config =
+        app?.manifest[configKey] === undefined ? {} : app.manifest[configKey];
+    const microphone = readSettings(config, configKey, false);
     const { platforms = {} } = config;
     if (!isObject(platforms))
         throw new Error(`${configKey}.platforms must be an object.`);
@@ -58,18 +69,33 @@ function readPackageConfig(appRoot) {
     const microphones = { android: microphone, ios: microphone };
     for (const [name, settings] of Object.entries(platforms)) {
         validatePlatform(name);
-        microphones[name] = microphoneValue(
+        microphones[name] = readSettings(
             settings,
             `${configKey}.platforms.${name}`,
             microphone
         );
     }
-    return { app, microphone, microphones };
+    return { app, microphone, microphones, platforms };
 }
 
-function resolvePrebuiltConfig(appRoot, platform) {
+function resolvePrebuiltConfig(appRoot, platform, pendingApp) {
     if (platform != null) validatePlatform(platform);
-    const { app, microphone, microphones } = readPackageConfig(appRoot);
+    const { app, microphone, microphones, platforms } = readPackageConfig(
+        appRoot,
+        pendingApp
+    );
+    const index = library.prebuiltRelease;
+    const profiles = {};
+    for (const target of validPlatforms) {
+        if (!platform || platform === target) {
+            profiles[target] = selectProfile(
+                index,
+                target,
+                microphones[target],
+                platforms[target]?.graphics
+            );
+        }
+    }
     const prebuiltFiles = [];
     for (const { with_recording, ...entry } of library.prebuiltFiles) {
         const target = validatePlatform(
@@ -77,16 +103,35 @@ function resolvePrebuiltConfig(appRoot, platform) {
         );
         if (platform && target !== platform) continue;
         prebuiltFiles.push(
-            microphones[target] ? { ...entry, ...with_recording } : entry
+            index
+                ? releasePrebuilt(entry, index, profiles[target])
+                : microphones[target]
+                  ? { ...entry, ...with_recording }
+                  : entry
         );
     }
+    const simulatorAngle = index
+        ? Boolean(profiles.ios?.angle)
+        : prebuiltFiles.some(
+              (entry) =>
+                  entry.name === 'libgodot' &&
+                  entry.filename.includes('-sim-angle-')
+          );
     return {
-        // LibGodot reserves -sim-angle- for the combined EAGL + ANGLE slice.
-        simulatorAngle: prebuiltFiles.some(
-            (entry) =>
-                entry.name === 'libgodot' &&
-                entry.filename.includes('-sim-angle-')
+        ...(index && { revisions: index.revisions }),
+        graphics: Object.fromEntries(
+            Object.entries(profiles).map(([name, profile]) => [
+                name,
+                profile.graphics,
+            ])
         ),
+        simulatorAngle,
+        iosDefines: [
+            ...(simulatorAngle ? ['RN_GODOT_SIMULATOR_ANGLE'] : []),
+            ...(profiles.ios && profiles.ios.graphics !== 'standard'
+                ? [`RN_GODOT_${profiles.ios.graphics.toUpperCase()}_ONLY`]
+                : []),
+        ],
         microphone: platform ? microphones[platform] : microphone,
         microphones: platform
             ? { [platform]: microphones[platform] }
@@ -121,6 +166,8 @@ function setMicrophone(appRoot, microphone, platform) {
         config.microphone = microphone;
     }
 
+    // Reject an unavailable graphics/audio pair before rewriting the consumer's file.
+    resolvePrebuiltConfig(appRoot, undefined, app);
     const indent = /\n([ \t]+)"/.exec(contents)?.[1] ?? '  ';
     fs.writeFileSync(
         appPackagePath,
@@ -143,7 +190,11 @@ function parseArguments(args) {
     return options;
 }
 
-module.exports = { resolvePrebuiltConfig, setMicrophone, parseArguments };
+module.exports = {
+    resolvePrebuiltConfig,
+    setMicrophone,
+    parseArguments,
+};
 
 if (require.main === module) {
     try {

@@ -234,7 +234,11 @@ test('downloader persists CLI selection, fetches one set, preserves cached versi
     const f = fixture(t);
     const installed = path.join(f.directory, 'library');
     fs.mkdirSync(path.join(installed, 'scripts'), { recursive: true });
-    for (const filename of ['prebuilt-config.js', 'download-prebuilt.js']) {
+    for (const filename of [
+        'prebuilt-config.js',
+        'graphics-profiles.js',
+        'download-prebuilt.js',
+    ]) {
         fs.copyFileSync(
             path.join(root, 'scripts', filename),
             path.join(installed, 'scripts', filename)
@@ -303,7 +307,7 @@ test('downloader persists CLI selection, fetches one set, preserves cached versi
         '--with-recording'
     );
     success(androidOnly);
-    assert.match(androidOnly.stdout, /android=enabled .*ios=excluded/);
+    assert.match(androidOnly.stdout, /android=enabled, ios=excluded/);
     assert.deepEqual(
         JSON.parse(fs.readFileSync(f.manifestPath)).reactNativeGodot,
         {
@@ -321,7 +325,7 @@ test('downloader persists CLI selection, fetches one set, preserves cached versi
     );
     const iosOnly = run(true, '--with-recording');
     success(iosOnly);
-    assert.match(iosOnly.stdout, /android=excluded .*ios=enabled/);
+    assert.match(iosOnly.stdout, /android=excluded, ios=enabled/);
     const app = JSON.parse(fs.readFileSync(f.manifestPath));
     delete app.reactNativeGodot.platforms;
     fs.writeFileSync(f.manifestPath, JSON.stringify(app));
@@ -344,10 +348,7 @@ test('downloader persists CLI selection, fetches one set, preserves cached versi
         }
     );
     success(postinstall);
-    assert.match(
-        postinstall.stdout,
-        /android=enabled \(\.1\), ios=enabled \(\.1\)/
-    );
+    assert.match(postinstall.stdout, /android=enabled, ios=enabled/);
     for (const entry of metadata.prebuiltFiles) {
         for (const microphone of [false, true]) {
             const version = microphone
@@ -421,6 +422,7 @@ test('only the selected dual-driver archive enables Simulator ANGLE in Pods and 
         'Package.swift',
         'prebuilt-utils.rb',
         'scripts/prebuilt-config.js',
+        'scripts/graphics-profiles.js',
         'scripts/spm-autolinking-plugin.js',
     ]) {
         fs.copyFileSync(path.join(root, file), path.join(installed, file));
@@ -457,5 +459,269 @@ test('only the selected dual-driver archive enables Simulator ANGLE in Pods and 
             manifest.includes('.define("RN_GODOT_SIMULATOR_ANGLE")'),
             !microphone
         );
+    }
+});
+
+function fixtureProfile(target, audio, graphics = 'standard') {
+    const ios = target === 'ios';
+    const suffix =
+        (graphics === 'standard' ? '' : '-gles-speed_trace') +
+        (ios ? '-sim-angle' : '') +
+        (audio ? '-with-recording' : '-no-record');
+    return {
+        ...(ios
+            ? {
+                  archive: `libgodot${suffix}.xcframework.zip`,
+                  bindings: 'libgodot-cpp.xcframework.zip',
+                  slices: ['ios-arm64', 'ios-arm64-simulator'],
+                  xcframework: 'libgodot.xcframework',
+              }
+            : {
+                  archive: `libgodot-android${suffix}.zip`,
+                  bindings: 'godot-cpp-android.zip',
+                  abis: ['arm64-v8a', 'armeabi-v7a'],
+              }),
+        id: `${target}-${graphics}-speed_trace${ios ? '-sim-angle' : ''}-${audio ? 'with-recording' : 'no-record'}`,
+        graphics,
+        lto: ios ? 'full' : 'none',
+        rendering_device: graphics !== 'gles',
+        audio_input: audio,
+        optimize: 'speed_trace',
+        drivers:
+            graphics === 'gles'
+                ? ['opengl3']
+                : ios
+                  ? ['metal', 'opengl3']
+                  : ['opengl3', 'vulkan'],
+        ...(ios && { simulator_drivers: ['opengl3', 'opengl3_angle'] }),
+    };
+}
+
+function releaseFixture(t) {
+    const f = fixture(t);
+    const checkout = path.join(f.directory, 'library');
+    fs.mkdirSync(path.join(checkout, 'scripts'), { recursive: true });
+    for (const file of [
+        'package.json',
+        'Package.swift',
+        'scripts/download-prebuilt.js',
+        'scripts/prebuilt-config.js',
+        'scripts/graphics-profiles.js',
+        'scripts/spm-autolinking-plugin.js',
+    ]) {
+        fs.copyFileSync(path.join(root, file), path.join(checkout, file));
+    }
+    const sdk = path.join(f.directory, 'set');
+    const index = {
+        schema: 'libgodot-mobile-release/v1',
+        version: { version_major: 4, version_minor: 8 },
+        revisions: { godot: 'test' },
+        tag: '4.8.0.test',
+        variants: {
+            'no-record': {
+                maven_version: '4.8.0.test',
+                mobile_profiles: {
+                    android: fixtureProfile('android', false),
+                    ios: fixtureProfile('ios', false),
+                },
+            },
+            'with-recording': {
+                maven_version: '4.8.0.test-with-recording',
+                mobile_profiles: {
+                    android: fixtureProfile('android', true),
+                    ios: fixtureProfile('ios', true),
+                },
+            },
+        },
+        archives: {},
+    };
+    for (const name of [
+        'libgodot-sim-angle-no-record.xcframework.zip',
+        'libgodot-sim-angle-with-recording.xcframework.zip',
+        'libgodot-android-no-record.zip',
+        'libgodot-android-with-recording.zip',
+        'libgodot-android-gles-speed_trace-no-record.zip',
+        'libgodot-gles-speed_trace-sim-angle-no-record.xcframework.zip',
+        'libgodot-cpp.xcframework.zip',
+        'godot-cpp-android.zip',
+    ]) {
+        const variant = name.includes('with-recording')
+            ? 'with-recording'
+            : 'no-record';
+        const dir = path.join(sdk, variant);
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(path.join(dir, 'content'), name);
+        execFileSync('zip', ['-q', name, 'content'], { cwd: dir });
+        index.archives[name] = {
+            path: variant + '/' + name,
+            sha256: crypto
+                .createHash('sha256')
+                .update(fs.readFileSync(path.join(dir, name)))
+                .digest('hex'),
+        };
+    }
+    const glesProfile = {
+        maven_version: index.tag + '-gles-speed_trace',
+        mobile_profiles: {
+            android: fixtureProfile('android', false, 'gles'),
+            ios: fixtureProfile('ios', false, 'gles'),
+        },
+    };
+    return { f, index, checkout, sdk, glesProfile };
+}
+
+test('the package schema follows the release and leaves npm keys alone', () => {
+    const { packageSchema } = require('../prebuilt-schema');
+    const schema = packageSchema(library.prebuiltRelease);
+    assert.deepEqual(schema, require('../package.schema.json'));
+    assert.equal(schema.additionalProperties, undefined);
+    for (const target of ['android', 'ios']) {
+        const { graphics } =
+            schema.properties.reactNativeGodot.properties.platforms.properties[
+                target
+            ].properties;
+        assert.equal(graphics.default, 'standard');
+        assert.deepEqual(graphics.enum, ['standard']);
+    }
+});
+
+test('the pinned 4.7.2 resolver rejects unavailable profiles and invalid values', (t) => {
+    const f = fixture(t);
+    for (const [target, values] of [
+        ['android', ['angle', 'gles', 'vulkan', 'metal', 1, null, {}]],
+        ['ios', ['angle', 'gles', 'metal', 'vulkan', false, '__proto__']],
+    ]) {
+        for (const graphics of values) {
+            fs.writeFileSync(
+                f.manifestPath,
+                JSON.stringify({
+                    reactNativeGodot: { platforms: { [target]: { graphics } } },
+                })
+            );
+            assert.throws(
+                () => resolvePrebuiltConfig(f.app),
+                new RegExp(target + '\\.graphics.*Available: standard')
+            );
+        }
+    }
+});
+
+test('4.8 release manifests select matching editor options, downloads and SwiftPM URLs', (t) => {
+    const { index, f, checkout, sdk, glesProfile } = releaseFixture(t);
+    const { packageSchema } = require('../prebuilt-schema');
+    const { profilesFor } = require('../graphics-profiles');
+    index.variants.gles = glesProfile;
+    const rules = packageSchema(index).properties.reactNativeGodot.allOf;
+    for (const [i, target] of ['android', 'ios'].entries()) {
+        for (const recording of [false, true]) {
+            const branch = rules[i][recording ? 'then' : 'else'];
+            const choices =
+                branch.properties.platforms.properties[target].properties
+                    .graphics;
+            assert.equal(choices.default, 'standard');
+            assert.deepEqual(
+                choices.enum,
+                recording ? ['standard'] : ['standard', 'gles']
+            );
+            assert.deepEqual(
+                choices.enum,
+                Object.keys(profilesFor(index, target, recording))
+            );
+        }
+    }
+    fs.writeFileSync(
+        path.join(checkout, 'package.json'),
+        JSON.stringify({ ...library, prebuiltRelease: index })
+    );
+    fs.writeFileSync(
+        f.manifestPath,
+        JSON.stringify({
+            reactNativeGodot: {
+                microphone: true,
+                platforms: { ios: { microphone: false, graphics: 'gles' } },
+            },
+        })
+    );
+    const { resolvePrebuiltConfig: select } = require(
+        path.join(checkout, 'scripts/prebuilt-config')
+    );
+    const before = fs.readFileSync(f.manifestPath, 'utf8');
+    const changeRecording = require(
+        path.join(checkout, 'scripts/prebuilt-config')
+    ).setMicrophone;
+    assert.throws(
+        () => changeRecording(f.app, true, 'ios'),
+        /ios.graphics.*Available: standard/
+    );
+    assert.equal(fs.readFileSync(f.manifestPath, 'utf8'), before);
+    const selection = select(f.app);
+    assert.deepEqual(selection.graphics, { android: 'standard', ios: 'gles' });
+    assert.deepEqual(selection.microphones, { android: true, ios: false });
+    const env = {
+        ...process.env,
+        REPLACE_EXISTING: 'false',
+        SHASUM_CHECK: 'false',
+    };
+    for (const entry of selection.prebuiltFiles) {
+        assert.equal(entry.releaseTag, index.tag);
+        assert.ok(entry.version.includes(entry.shasum.slice(0, 16)));
+        env[entry.env] = path.join(sdk, index.archives[entry.filename].path);
+    }
+    const run = () =>
+        spawnSync(
+            process.execPath,
+            ['scripts/download-prebuilt.js', '--app-root', f.app],
+            { cwd: checkout, env, encoding: 'utf8' }
+        );
+    const installed = run();
+    assert.equal(installed.status, 0, installed.stderr);
+    assert.match(
+        installed.stdout,
+        /4\.8\.0\.test\/libgodot-android-with-recording.zip/
+    );
+    env.LIBGODOT_ANDROID_PATH = path.join(
+        sdk,
+        index.archives['libgodot-android-no-record.zip'].path
+    );
+    const invalid = run();
+    assert.notEqual(invalid.status, 0);
+    assert.match(invalid.stderr, /Checksum mismatch for libgodot-android/);
+    const plugin = require(
+        path.join(checkout, 'scripts/spm-autolinking-plugin')
+    );
+    const generated = plugin({ appRoot: f.app, outputDir: f.app });
+    const swift = fs.readFileSync(
+        path.join(generated.packageDependencies[0].path, 'Package.swift'),
+        'utf8'
+    );
+    assert.match(swift, /RN_GODOT_GLES_ONLY/);
+    for (const entry of select(f.app, 'ios').prebuiltFiles) {
+        assert.ok(
+            swift.includes(entry.base_url + index.tag + '/' + entry.filename)
+        );
+        assert.ok(swift.includes(entry.shasum));
+    }
+    glesProfile.mobile_profiles.ios.slices.pop();
+    assert.throws(
+        () => profilesFor(index, 'ios', false),
+        /Incompatible LibGodot SDK layout/
+    );
+    glesProfile.mobile_profiles.android.archive =
+        'libgodot-android-no-record.zip';
+    assert.throws(
+        () => profilesFor(index, 'android', false),
+        /Archive does not match/
+    );
+});
+
+test('rejects unknown graphics settings before downloading', (t) => {
+    const f = fixture(t);
+    for (const reactNativeGodot of [
+        { graphics: 'gles' },
+        { platforms: { ios: { simulatorGraphics: 'angle' } } },
+        { platforms: { android: { optimization: 'size' } } },
+    ]) {
+        fs.writeFileSync(f.manifestPath, JSON.stringify({ reactNativeGodot }));
+        assert.throws(() => resolvePrebuiltConfig(f.app), /Unknown setting/);
     }
 });

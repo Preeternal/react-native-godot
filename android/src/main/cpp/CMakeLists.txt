@@ -50,6 +50,12 @@ file(GLOB rtngodot_SRC CONFIGURE_DEPENDS *.cpp)
 file(GLOB rtngodot_cpp_SRC CONFIGURE_DEPENDS ../../../../cpp/*.cpp)
 add_library(rtngodot SHARED ${rtngodot_SRC} ${rtngodot_cpp_SRC})
 
+if(RN_GODOT_GRAPHICS STREQUAL "gles")
+    target_compile_definitions(rtngodot PRIVATE RN_GODOT_GLES_ONLY=1)
+elseif(RN_GODOT_GRAPHICS STREQUAL "vulkan")
+    target_compile_definitions(rtngodot PRIVATE RN_GODOT_VULKAN_ONLY=1)
+endif()
+
 # Android 15+ devices may use 16 KiB memory pages. Keep this module loadable
 # there instead of relying on the OS page-size compatibility mode.
 target_link_options(rtngodot PRIVATE "-Wl,-z,max-page-size=16384")

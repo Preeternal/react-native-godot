@@ -24,6 +24,8 @@
 /**************************************************************************/
 
 #include "GodotModule.h"
+#include "AndroidRendererPolicy.h"
+#include <godot_cpp/core/version.hpp>
 #define LOG_TAG "GodotModule"
 #include "godot-log.h"
 
@@ -302,6 +304,21 @@ godot::GodotInstance *GodotModule::get_or_create_instance_on_godot_thread(std::v
 			return _instance;
 		}
 	}
+
+#if GODOT_VERSION_MAJOR == 4 && GODOT_VERSION_MINOR >= 8
+#if defined(RN_GODOT_GLES_ONLY)
+	constexpr auto profile = rn_godot::GraphicsProfile::Gles;
+#elif defined(RN_GODOT_VULKAN_ONLY)
+	constexpr auto profile = rn_godot::GraphicsProfile::Vulkan;
+#else
+	constexpr auto profile = rn_godot::GraphicsProfile::Standard;
+#endif
+	const auto renderer = rn_godot::configure_android_renderer(args, profile);
+	if (!renderer.error.empty()) {
+		LOGE("Invalid Android renderer request: %s", renderer.error.c_str());
+		return nullptr;
+	}
+#endif
 
 	// The host publishes the main surface only after installing the Android JNI services.
 	ANativeWindow *mainNativeWindow = LibGodot::get_main_surface();

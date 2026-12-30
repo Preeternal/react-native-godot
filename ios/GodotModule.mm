@@ -304,7 +304,14 @@ godot::GodotInstance *GodotModule::get_or_create_instance_on_godot_thread(std::v
 #else
 	constexpr bool simulator_angle = false;
 #endif
-	const auto renderer = rn_godot::configure_apple_renderer(args, {TARGET_OS_SIMULATOR, debug, simulator_angle});
+#if defined(RN_GODOT_GLES_ONLY)
+	constexpr auto profile = rn_godot::GraphicsProfile::Gles;
+#elif defined(RN_GODOT_METAL_ONLY)
+	constexpr auto profile = rn_godot::GraphicsProfile::Metal;
+#else
+	constexpr auto profile = rn_godot::GraphicsProfile::Standard;
+#endif
+	const auto renderer = rn_godot::configure_apple_renderer(args, {TARGET_OS_SIMULATOR, debug, simulator_angle, profile});
 	if (!renderer.error.empty()) {
 		LOGE("Invalid iOS renderer request: %s", renderer.error.c_str());
 		return nullptr;

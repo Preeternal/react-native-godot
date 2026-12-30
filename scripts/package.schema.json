@@ -1,0 +1,63 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "reactNativeGodot": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "microphone": {
+          "type": "boolean",
+          "default": false,
+          "description": "Include microphone capture in the native SDK."
+        },
+        "platforms": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "android": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "microphone": {
+                  "type": "boolean",
+                  "description": "Override the shared microphone setting."
+                },
+                "graphics": {
+                  "type": "string",
+                  "default": "standard",
+                  "enum": [
+                    "standard"
+                  ],
+                  "enumDescriptions": [
+                    "OpenGL ES + Vulkan"
+                  ]
+                }
+              }
+            },
+            "ios": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "microphone": {
+                  "type": "boolean",
+                  "description": "Override the shared microphone setting."
+                },
+                "graphics": {
+                  "type": "string",
+                  "default": "standard",
+                  "enum": [
+                    "standard"
+                  ],
+                  "enumDescriptions": [
+                    "Metal + OpenGL ES"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -472,45 +472,80 @@ The profiles below are build settings for LibGodot 4.8.
 
 #### Choosing a graphics profile
 
-Omit `graphics` to keep the standard SDK. It includes one engine per platform
-with GLES and Vulkan on Android, and GLES and Metal on iPhone/iPad.
+Set `reactNativeGodot.platforms.android.graphics` and
+`reactNativeGodot.platforms.ios.graphics` in the app's `package.json`
+before installing the native SDK. Omit either key to use `standard` on that
+platform. It includes **one engine** with GLES + Vulkan on Android or
+GLES + Metal on iPhone and iPad.
 
-| Step                       | Where                                                                 | What it controls                                                                                                 |
-| -------------------------- | --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| 1. Choose a prebuilt       | App `package.json` (planned for 4.8)                                  | A GLES-only build omits the second driver to reduce app size.                                                    |
-| 2. Set the project default | Godot Project Settings → Rendering → Renderer                         | Choose Compatibility for GLES or Mobile for Vulkan/Metal. Check the mobile override (`rendering_method.mobile`). |
-| 3. Start Godot             | [Renderer arguments](#choosing-a-renderer) passed to `createInstance` | Startup arguments override project defaults. The iOS bridge supplies defaults for omitted arguments.             |
+| Step | Where | Effect |
+| --- | --- | --- |
+| 1. Select the binary | App `package.json` | A `gles` prebuilt removes Vulkan on Android or Metal on iOS devices, plus Godot's RenderingDevice. See [release sizes](#release-sizes-in-the-example-app). |
+| 2. Choose the project renderer | Godot Project Settings → Rendering → Renderer | Choose Compatibility for GLES or Mobile for Vulkan/Metal. Check `rendering_method.mobile`. This leaves the binary size unchanged. |
+| 3. Start Godot | [Arguments to `createInstance`](#choosing-a-renderer) | Explicit arguments override project defaults. The 4.8 bridge checks the requested driver and method before engine creation. |
 
-**Planned 4.8 configuration.** The current downloader ignores `graphics`.
-Once profile selection ships with a matching GLES-only Android prebuilt,
-the following app setting will select it while keeping iOS on the standard SDK.
+**Availability depends on the installed release.** Version 0.2.3 ignores
+`graphics`. This branch validates it before downloading. The current 4.7.2
+pin offers only `standard`. A 4.8 release must list the profile for that
+platform and [microphone setting](#select-microphone-capture-per-platform).
+An unsupported value fails with the available choices.
+
+For example, with a 4.8 release providing Android GLES without recording,
+this selects a smaller Android engine and keeps both drivers on iPhone.
 
 ```json
 {
-    "reactNativeGodot": {
-        "platforms": {
-            "android": { "graphics": "gles" }
-        }
+  "reactNativeGodot": {
+    "microphone": false,
+    "platforms": {
+      "android": { "graphics": "gles" },
+      "ios": { "graphics": "standard" }
     }
+  }
 }
 ```
 
-The [LibGodot build profiles](https://github.com/Preeternal/libgodot/blob/libgodot_48/doc/CI.md#mobile-release-profiles)
-control which drivers are compiled into the engine. A GLES-only build omits
-Vulkan on Android or Metal on iPhone, along with Godot's RenderingDevice.
-Selecting Compatibility in `project.godot` leaves the native binary intact.
-To change profiles, install a matching prebuilt or build LibGodot from
-source, then rebuild the app. For an Android GLES-only source build with
-`-Os`, set `LIBGODOT_ANDROID_GRAPHICS=gles` and `LIBGODOT_OPTIMIZE=size`
-in the LibGodot build environment.
+**VS Code completion.** Add the following association to the app's
+`.vscode/settings.json` (append to any existing `json.schemas` array).
+It extends the npm package schema. Press Ctrl+Space in a `graphics` value
+to see the profiles for the effective microphone setting.
 
-**Check the driver before startup.** A project can export successfully
-even if its renderer is missing from the SDK. For example, requesting
-`vulkan` explicitly with a GLES-only build can produce
-`Unknown rendering driver 'vulkan', aborting.` The bridge does not retry
-with another driver. Pass `opengl3` and `gl_compatibility` explicitly
-with a GLES-only SDK, including on iPhone, or restore the standard SDK
-if you need Vulkan or Metal.
+```json
+{
+  "json.schemas": [
+    {
+      "fileMatch": ["/package.json"],
+      "url": "./node_modules/@preeternal/react-native-godot/scripts/package.schema.json"
+    }
+  ]
+}
+```
+
+**Changing or restoring a profile.** Edit the field or remove it to restore
+`standard`. From the app directory, run the downloader again.
+
+```sh
+node node_modules/@preeternal/react-native-godot/scripts/download-prebuilt.js
+```
+
+Refresh iOS dependencies with `bundle exec pod install` or regenerate SwiftPM
+autolinking with `npx react-native spm` in `ios`. For Expo, rerun
+`npx expo prebuild`. Rebuild the affected native apps. A Metro reload cannot
+replace a linked engine.
+
+**What happens with an incompatible renderer?** Godot can export a project
+even when its preferred renderer is missing from the app. The 4.8 bridge
+defaults a GLES-only device build to `opengl3` / `gl_compatibility`.
+Explicitly requesting Vulkan, Metal or an incompatible method in that build
+stops startup with a native log message. There is no automatic retry.
+Check your shaders and scenes with Compatibility before switching.
+The [LibGodot build profiles](https://github.com/Preeternal/libgodot/blob/libgodot_48/doc/CI.md#mobile-release-profiles)
+determine which drivers and compiler optimizations each binary contains.
+
+`ios.graphics` selects the **device** binary. On a dual-driver Simulator
+slice, Debug defaults to ANGLE and Release to system GLES. Pass
+`opengl3` explicitly to use system GLES in Debug. `angle` is never a
+device profile.
 
 #### Release sizes in the example app
 
