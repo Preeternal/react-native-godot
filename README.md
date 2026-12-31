@@ -442,6 +442,10 @@ const vulkanArgs = [
 ];
 ```
 
+**Omit `--verbose` when using Vulkan on the Android emulator.** This flag
+can enable Vulkan debug object names, which can crash the emulator's
+Vulkan driver during startup.
+
 Select the renderer before starting the engine. The bridge does not implement
 an automatic retry with a different renderer after startup failure. A
 JavaScript error handler cannot recover from a native crash. If you expose a
