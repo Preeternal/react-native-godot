@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
 import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
@@ -21,6 +22,12 @@ internal class RTNGodotIO(
   private val context: Context,
   private val activity: () -> Activity?,
 ) {
+  // The host owns the permission prompt. Godot can only check an existing grant.
+  fun hasPermission(name: String): Boolean {
+    val permission = if ('.' in name) name else "android.permission.$name"
+    return context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+  }
+
   fun openURI(uri: String): Int = try {
     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uri)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     0

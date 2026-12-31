@@ -124,6 +124,15 @@ int main() {
         ++view->_attachmentGeneration;
         deliver();
         assert(view->_renderingLayer.hidden && events.ready == 3 && pending.empty());
+        // Fabric float points can land just below an integer pixel at Retina scale.
+        view->_contentScaleFactor = 3;
+        view->_renderingLayer.contentsScale = 3;
+        view.bounds = CGRectMake(0, 0, 322, float(1921.0 / 3.0));
+        [view layoutSubviews];
+        deliver();
+        assert(display->size.x == 966 && display->size.y == 1921);
+        assert(int(view->_renderingLayer.bounds.size.height * 3) == display->size.y);
+        assert(!view->_renderingLayer.hidden && events.ready == 4 && pending.empty());
         std::puts("IOS_SURFACE_RESIZE_OK");
     }
 }

@@ -443,7 +443,6 @@ static void sendTouch(int32_t windowId, int index, godot::Vector2 position, bool
 	}
 
 	double contentScaleFactor = _contentScaleFactor;
-	CGRect renderingFrame = CGRectMake(0, 0, renderingSize.width, renderingSize.height);
 	uint64_t windowId = _windowId;
 	const int32_t expectedId = _displayId;
 	godot::Vector2i pixelSize(
@@ -452,7 +451,9 @@ static void sendTouch(int32_t windowId, int index, godot::Vector2 position, bool
 
 	[CATransaction begin];
 	[CATransaction setDisableActions:YES];
-	_renderingLayer.frame = renderingFrame;
+	// Fabric passes fractional points as floats. EAGL truncates the drawable
+	// size, so use the exact pixel grid requested from the display server.
+	_renderingLayer.frame = CGRectMake(0, 0, pixelSize.x / contentScaleFactor, pixelSize.y / contentScaleFactor);
 	[CATransaction commit];
 
 	if (_lastRequestedPixelSize == pixelSize) {
