@@ -28,7 +28,8 @@
 #include <godot_cpp/classes/godot_instance.hpp>
 #include <godot_cpp/classes/rendering_native_surface.hpp>
 
-#include <atomic>
+#include "InstanceValues.h"
+
 #include <cstdint>
 #include <future>
 #include <mutex>
@@ -42,8 +43,8 @@ class GodotModule {
 	PlatformData *_data = nullptr;
 
 	std::mutex _mutex;
-	std::atomic<uint64_t> _instanceGeneration{ 0 };
-	uint64_t _lastInstanceGeneration = 0; // Godot thread only.
+	friend class GodotHostObject;
+	rn_godot::InstanceValues<godot::Variant> _hostValues;
 
 	std::function<void(const char *, bool)> logFunction;
 
@@ -100,12 +101,16 @@ public:
 	void runOnGodotThread(std::function<void()> f, bool wait = false);
 
 	uint64_t get_instance_generation() const {
-		return _instanceGeneration.load();
+		return _hostValues.current();
+	}
+
+	bool is_current_instance(uint64_t generation) const {
+		return _hostValues.active(generation);
 	}
 
 	void runWithInstance(uint64_t generation, std::function<void()> f) {
 		runOnGodotThread([this, generation, f = std::move(f)]() {
-			if (generation != 0 && generation == get_instance_generation() &&
+			if (is_current_instance(generation) &&
 					_instance && _instance->is_started()) {
 				f();
 			}

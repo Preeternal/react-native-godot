@@ -801,7 +801,11 @@ threads. `runOnGodotThread` schedules a Worklets function on that thread.
 Godot object references belong to the JavaScript runtime where they were
 obtained. Keep API access and object manipulation inside Godot worklets; do not
 pass Godot objects between the main JavaScript runtime and the Godot runtime.
-After `destroyInstance`, discard references to the previous instance's objects.
+Pause and resume keep these references valid. After `destroyInstance`, obtain
+a fresh API and new objects, constructors and methods inside the next instance's
+worklet. Access through a stale reference throws `Godot instance is no longer
+active`. The bridge releases native values on the Godot thread before shutdown,
+even if JavaScript still holds their wrappers.
 
 ## Upgrading from 4.5
 

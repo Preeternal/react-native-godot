@@ -428,7 +428,7 @@ godot::GodotInstance *GodotModule::get_or_create_instance_on_godot_thread(std::v
 		data->func_libgodot_destroy_godot_instance = destroy;
 
 		_instance = instance;
-		_instanceGeneration.store(++_lastInstanceGeneration);
+		_hostValues.start();
 		inBackground = data->in_background;
 	}
 
@@ -483,7 +483,7 @@ void GodotModule::destroy_instance_on_godot_thread() {
 		data->displayLink = nil;
 
 		updateWindows(false);
-		_instanceGeneration.store(0);
+		_hostValues.stop();
 
 		godot::DisplayServerEmbedded::set_native_surface(godot::Ref<godot::RenderingNativeSurface>(nullptr));
 		data->mainWindowLayer = nil;

@@ -116,15 +116,29 @@ static std::vector<const godot::Variant *> createVariantArgArray(const std::vect
 	return ret;
 }
 
+static uint64_t currentGeneration() {
+	return GodotModule::get_singleton()->get_instance_generation();
+}
+
+static void requireCurrentInstance(uint64_t generation) {
+	if (!GodotModule::get_singleton()->is_current_instance(generation)) {
+		throw jsi::JSINativeException("Godot instance is no longer active");
+	}
+}
+
 static const char *JAVASCRIPT_CALLABLE_NAME = "JavascriptCallable";
 class JavascriptCallable : public godot::CallableCustom {
 	std::weak_ptr<GodotWorkletContext> _workletContext;
 	std::weak_ptr<worklets::WorkletRuntime> _workletRuntime;
+	const uint64_t _generation = currentGeneration();
 	bool _isWorklet;
 	jsi::Value _funcValue;
 
 	static bool runInContext(const JavascriptCallable *c,
 			std::function<bool(const JavascriptCallable *, jsi::Runtime &)> func) {
+		if (!c->is_valid()) {
+			return false;
+		}
 		std::shared_ptr<GodotWorkletContext> wc = c->_workletContext.lock();
 		if (!wc) {
 			LOGE("WorkletContext is invalid");
@@ -137,7 +151,7 @@ class JavascriptCallable : public godot::CallableCustom {
 			bool success = false;
 			auto execute = [&mtx, &cv, &done, &success, &func, c](jsi::Runtime &rt) {
 				try {
-					success = func(c, rt);
+					success = c->is_valid() && func(c, rt);
 				} catch (const std::exception &exc) {
 					LOGE("JavaScript callback failed: %s", exc.what());
 				} catch (...) {
@@ -209,6 +223,9 @@ public:
 			}
 			const JavascriptCallable *j_a = (const JavascriptCallable *)p_a;
 			const JavascriptCallable *j_b = (const JavascriptCallable *)p_b;
+			if (j_a->_generation != j_b->_generation) {
+				return false;
+			}
 			if (j_a->_isWorklet != j_b->_isWorklet) {
 				LOGE("Different WorkletContext: %d, %d", j_a->_isWorklet, j_b->_isWorklet);
 				return false;
@@ -276,13 +293,13 @@ public:
 		return nullptr;
 	}
 	bool is_valid() const override {
-		return true;
+		return GodotModule::get_singleton()->is_current_instance(_generation) &&
+				!_workletContext.expired() && (!_isWorklet || !_workletRuntime.expired());
 	}
 	godot::ObjectID get_object() const override {
 		return godot::ObjectID();
 	}
 	void call(const godot::Variant **p_arguments, int p_argcount, godot::Variant &r_return_value, GDExtensionCallError &r_call_error) const override;
-
 };
 
 static godot::Callable createJSCallable(std::shared_ptr<GodotWorkletContext> workletContext, jsi::Runtime &rt, jsi::Function func) {
@@ -291,7 +308,17 @@ static godot::Callable createJSCallable(std::shared_ptr<GodotWorkletContext> wor
 
 class GodotHostObject : public jsi::HostObject {
 	std::shared_ptr<GodotWorkletContext> _workletContext;
-	godot::Variant _value;
+	const uint64_t _generation = currentGeneration();
+	const uint64_t _id;
+
+	godot::Variant &nativeValue() const {
+		requireCurrentInstance(_generation);
+		auto *value = GodotModule::get_singleton()->_hostValues.find(_id);
+		if (!value) {
+			throw jsi::JSINativeException("Godot value has been released");
+		}
+		return *value;
+	}
 
 public:
 	static godot::Variant jsiValueToGodotVariant(std::shared_ptr<GodotWorkletContext> workletContext, jsi::Runtime &rt, const jsi::Value &value) {
@@ -314,9 +341,9 @@ public:
 		}
 		if (value.isObject()) {
 			jsi::Object o = value.asObject(rt);
-			if (o.isHostObject(rt)) {
+			if (o.isHostObject<GodotHostObject>(rt)) {
 				std::shared_ptr<GodotHostObject> ho = o.getHostObject<GodotHostObject>(rt);
-				return ho->_value;
+				return ho->nativeValue();
 			}
 			if (o.isFunction(rt)) {
 				godot::Variant v(createJSCallable(workletContext, rt, o.asFunction(rt)));
@@ -417,24 +444,36 @@ public:
 		}
 	}
 
-	GodotHostObject(std::shared_ptr<GodotWorkletContext> workletContext, const godot::Variant v) :
-			jsi::HostObject(), _workletContext(workletContext), _value(v) {}
+	GodotHostObject(std::shared_ptr<GodotWorkletContext> workletContext, const godot::Variant &v) :
+			_workletContext(workletContext), _id(GodotModule::get_singleton()->_hostValues.retain(v)) {}
+
+	~GodotHostObject() override {
+		// Hermes may finalize on a GC worker. Never block it or capture this.
+		auto *module = GodotModule::get_singleton();
+		if (module->_hostValues.queueRelease(_id)) {
+			module->runOnGodotThread([module]() {
+				module->_hostValues.releasePending();
+			});
+		}
+	}
 
 	jsi::Value get(jsi::Runtime &rt, const jsi::PropNameID &name) override {
-		godot::StringName propName(name.utf8(rt).c_str());
-		if (_value.get_type() == godot::Variant::Type::NIL) {
+		auto &value = nativeValue();
+		std::string methodName = name.utf8(rt);
+		godot::StringName propName(methodName.c_str());
+		if (value.get_type() == godot::Variant::Type::NIL) {
 			return jsi::Value(nullptr);
 		}
-		if (_value.has_method(propName)) {
+		if (value.has_method(propName)) {
 			std::shared_ptr<GodotWorkletContext> wc = _workletContext;
-			return jsi::Function::createFromHostFunction(rt, name, 0, [propName, wc](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) {
-				// LOGI("Calling: %s", propName.to_utf8_buffer().ptr());
+			return jsi::Function::createFromHostFunction(rt, name, 0, [methodName, wc, generation = _generation](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) {
+				requireCurrentInstance(generation);
 				if (!thisVal.isObject()) {
 					throw jsi::JSINativeException("Calling Godot Method on a value that is not an object");
 				}
 				jsi::Object obj = thisVal.asObject(rt);
 
-				if (!obj.isHostObject(rt)) {
+				if (!obj.isHostObject<GodotHostObject>(rt)) {
 					throw jsi::JSINativeException("Calling Godot Method on a value that is not a HostObject");
 				}
 
@@ -448,17 +487,16 @@ public:
 				std::vector<const godot::Variant *> variantArgs = createVariantArgArray(godotArgs);
 				godot::Variant r_ret;
 				GDExtensionCallError r_error;
-				ho->_value.callp(propName, variantArgs.data(), count, r_ret, r_error);
+				ho->nativeValue().callp(godot::StringName(methodName.c_str()), variantArgs.data(), count, r_ret, r_error);
 				if (r_error.error != GDEXTENSION_CALL_OK) {
-					std::string mName = (const char *)propName.to_utf8_buffer().ptr();
-					throw jsi::JSINativeException(create_method_call_error_string(mName, r_error));
+					throw jsi::JSINativeException(create_method_call_error_string(methodName, r_error));
 				}
 				return godotVariantToJsiValue(wc, rt, r_ret);
 			});
 		}
 		{
 			bool r_valid = false;
-			godot::Variant v = _value.get_named(propName, r_valid);
+			godot::Variant v = value.get_named(propName, r_valid);
 			if (r_valid) {
 				return godotVariantToJsiValue(_workletContext, rt, v);
 			}
@@ -467,9 +505,10 @@ public:
 	}
 
 	void set(jsi::Runtime &rt, const jsi::PropNameID &name, const jsi::Value &value) override {
+		auto &target = nativeValue();
 		godot::StringName propName(name.utf8(rt).c_str());
 		bool r_valid = false;
-		_value.set_named(propName, jsiValueToGodotVariant(_workletContext, rt, value), r_valid);
+		target.set_named(propName, jsiValueToGodotVariant(_workletContext, rt, value), r_valid);
 		if (!r_valid) {
 			throw jsi::JSINativeException(std::string("Unable to set property: ") + name.utf8(rt));
 		}
@@ -478,6 +517,7 @@ public:
 
 class GodotAPIObject : public jsi::HostObject {
 	std::shared_ptr<GodotWorkletContext> _workletContext;
+	const uint64_t _generation = currentGeneration();
 	std::map<std::string, jsi::Value> builtin_types;
 
 public:
@@ -485,14 +525,16 @@ public:
 		jsi::Function ctorFunc = jsi::Function::createFromHostFunction(rt,
 				jsi::PropNameID::forUtf8(rt, name),
 				0,
-				[constructor, workletContext](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) {
+				[constructor, workletContext, generation = currentGeneration()](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) {
+					requireCurrentInstance(generation);
 					return GodotHostObject::godotVariantToJsiValue(workletContext, rt, constructor());
 				});
 		return jsi::Value(rt, ctorFunc);
 	}
 
 	static jsi::Value createStaticFunction(std::shared_ptr<GodotWorkletContext> workletContext, jsi::Runtime &rt, std::string name, GDExtensionMethodBindPtr mb) {
-		jsi::Function f = jsi::Function::createFromHostFunction(rt, jsi::PropNameID::forUtf8(rt, name), 0, [name, mb, workletContext](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) {
+		jsi::Function f = jsi::Function::createFromHostFunction(rt, jsi::PropNameID::forUtf8(rt, name), 0, [name, mb, workletContext, generation = currentGeneration()](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) {
+			requireCurrentInstance(generation);
 			std::vector<godot::Variant> godotArgs;
 			godotArgs.reserve(count);
 			for (size_t i = 0; i < count; ++i) {
@@ -516,7 +558,9 @@ public:
 		jsi::Function ctorFunc = jsi::Function::createFromHostFunction(rt,
 				jsi::PropNameID::forUtf8(rt, name),
 				0,
-				[name, godotClassName, workletContext](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) {
+				[name, workletContext, generation = currentGeneration()](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) {
+					requireCurrentInstance(generation);
+					godot::StringName godotClassName(name.c_str());
 					if (!godot::ClassDB::can_instantiate(godotClassName)) {
 						throw jsi::JSINativeException("Unable to instantiate class: " + name);
 					}
@@ -527,12 +571,13 @@ public:
 		for (int i = 0; i < methodList.size(); ++i) {
 			godot::Dictionary d = methodList[i];
 			godot::StringName methodName = (godot::StringName)d["name"];
-			// LOGI("Method name: %s", methodName.to_utf8_buffer().ptr());
-			bool isStatic = (bool)d["is_static"];
-			if (isStatic) {
+			if ((int64_t)d["flags"] & GDEXTENSION_METHOD_FLAG_STATIC) {
 				int64_t methodHash = (int64_t)d["hash"];
 				GDExtensionMethodBindPtr mb = godot::internal::gdextension_interface_classdb_get_method_bind(godotClassName._native_ptr(), methodName._native_ptr(), methodHash);
 				std::string methodNameStd = (const char *)methodName.to_utf8_buffer().ptr();
+				if (!mb) {
+					throw jsi::JSINativeException("Missing static method binding: " + name + "." + methodNameStd);
+				}
 				ctorFunc.setProperty(rt, methodNameStd.c_str(), createStaticFunction(workletContext, rt, methodNameStd, mb));
 			}
 		}
@@ -580,9 +625,7 @@ public:
 	}
 
 	jsi::Value get(jsi::Runtime &rt, const jsi::PropNameID &name) override {
-		if (GodotModule::get_singleton()->get_instance() == nullptr) {
-			throw jsi::JSINativeException("Godot Engine not initialized yet.");
-		}
+		requireCurrentInstance(_generation);
 
 		std::string typeName = name.utf8(rt);
 

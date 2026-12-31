@@ -446,7 +446,7 @@ godot::GodotInstance *GodotModule::get_or_create_instance_on_godot_thread(std::v
 		data->func_libgodot_destroy_godot_instance = destroy;
 
 		_instance = instance;
-		_instanceGeneration.store(++_lastInstanceGeneration);
+		_hostValues.start();
 		inBackground = data->in_background;
 	}
 
@@ -505,7 +505,7 @@ void GodotModule::destroy_instance_on_godot_thread() {
 		data->mainNativeWindow = nullptr;
 		data->mainSurface = godot::Ref<godot::RenderingNativeSurface>(nullptr);
 
-		_instanceGeneration.store(0);
+		_hostValues.stop();
 		LibGodot::clear_instance_state();
 		data->func_libgodot_destroy_godot_instance(_instance->_owner);
 		_instance = nullptr;
