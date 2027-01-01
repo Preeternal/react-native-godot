@@ -80,6 +80,23 @@ function readPackageConfig(appRoot, pendingApp) {
     return { app, microphone, microphones, platforms };
 }
 
+function localPrebuiltDir(app) {
+    const directory = app?.manifest.libgodotPrebuiltDir;
+    if (!directory) return;
+
+    const root = path.dirname(fs.realpathSync(app.filename));
+    const dependency = app.manifest.dependencies?.[library.name];
+    // Only source checkouts can opt in. Published packages keep their pin.
+    if (
+        root === exampleRoot ||
+        (dependency?.startsWith('portal:') &&
+            path.resolve(root, dependency.slice('portal:'.length)) ===
+                packageRoot)
+    ) {
+        return path.resolve(root, directory);
+    }
+}
+
 function resolvePrebuiltConfig(appRoot, platform, pendingApp) {
     if (platform != null) validatePlatform(platform);
     // Yarn installs from the workspace root. Native tools start in the example.
@@ -95,11 +112,7 @@ function resolvePrebuiltConfig(appRoot, platform, pendingApp) {
         appRoot,
         pendingApp
     );
-    const localSet =
-        app?.manifest.libgodotPrebuiltDir &&
-        path.dirname(fs.realpathSync(app.filename)) === exampleRoot
-            ? path.resolve(exampleRoot, app.manifest.libgodotPrebuiltDir)
-            : undefined;
+    const localSet = localPrebuiltDir(app);
     const index = localSet
         ? JSON.parse(
               fs.readFileSync(path.join(localSet, 'release.json'), 'utf8')

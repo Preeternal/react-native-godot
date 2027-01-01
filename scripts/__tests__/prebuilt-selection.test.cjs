@@ -561,7 +561,40 @@ function releaseFixture(t) {
     return { f, index, checkout, example, sdk, glesProfile };
 }
 
-test('selects a verified local 4.8 set for the example only', (t) => {
+test('a portal app selects its own SDK only for the linked checkout', (t) => {
+    const { f, index, checkout, sdk } = releaseFixture(t);
+    const { resolvePrebuiltConfig: select } = require(
+        path.join(checkout, 'scripts/prebuilt-config')
+    );
+    const configure = (dependency) =>
+        fs.writeFileSync(
+            f.manifestPath,
+            JSON.stringify({
+                name: 'consumer',
+                dependencies: { [library.name]: dependency },
+                libgodotPrebuiltDir: path.relative(f.app, sdk),
+            })
+        );
+    configure('portal:' + path.relative(f.app, checkout));
+    assert.throws(() => select(f.app), /release\.json/);
+    fs.writeFileSync(path.join(sdk, 'release.json'), JSON.stringify(index));
+    const selected = select(f.app);
+    assert.equal(selected.localSet, fs.realpathSync(sdk));
+    for (const platform of ['ios', 'android']) {
+        assert.deepEqual(
+            select(path.join(f.app, platform), platform).prebuiltFiles,
+            selected.prebuiltFiles.filter((entry) =>
+                entry.destination_base_dir.startsWith(platform + '/')
+            )
+        );
+    }
+    configure('portal:../other');
+    assert.equal(select(f.app).localSet, undefined);
+    configure('^0.2.3');
+    assert.equal(select(f.app).localSet, undefined);
+});
+
+test('selects a verified local 4.8 set for the example', (t) => {
     const { f, index, checkout, example, sdk, glesProfile } = releaseFixture(t);
     const save = () =>
         fs.writeFileSync(path.join(sdk, 'release.json'), JSON.stringify(index));
