@@ -32,9 +32,7 @@ function initGodot(name: string, driver: 'opengl3' | 'vulkan' = 'opengl3') {
         Platform.OS === 'android'
             ? ['--path', '/' + name]
             : ['--main-pack', `${MainBundlePath}/${name}.pck`];
-    // Skip verbose logging for all Vulkan runs. Debug names caused a driver crash on the emulator.
-    if (driver !== 'vulkan') args.push('--verbose');
-    args.push('--display-driver', 'embedded');
+    args.push('--verbose', '--display-driver', 'embedded');
     if (Platform.OS === 'android') {
         args.push(
             '--rendering-driver',

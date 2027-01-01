@@ -49,8 +49,8 @@ The native iOS bridge selects the renderer before creating the instance:
 Metal/Mobile on a physical iPhone or iPad, OpenGL ES 3/Compatibility in
 Simulator. Android defaults to OpenGL compatibility. **Start 1 Vulkan**
 requests Vulkan/Mobile for the first project on compatible SDKs and devices.
-The example omits `--verbose` for Vulkan on both physical Android devices
-and emulators. OpenGL still uses verbose logging.
+The example passes `--verbose` to Godot for every renderer so you can
+trace engine startup and shutdown in the native logs.
 Stop before changing renderers and check the actual driver in the
 `[Main] renderer` log. The example does not force
 Metal for every iOS target or retry with another renderer after a failure.
